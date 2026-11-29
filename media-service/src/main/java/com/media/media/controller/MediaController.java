@@ -165,9 +165,19 @@ public class MediaController {
         if ((b[0] == 'I' && b[1] == 'D' && b[2] == '3') || ((b[0] & 0xFF) == 0xFF && ((b[1] & 0xE0) == 0xE0))) {
             return "audio/mpeg";
         }
-        // MP4: ftyp
+        // MP4 / QuickTime: ftyp
         if (b[4] == 'f' && b[5] == 't' && b[6] == 'y' && b[7] == 'p') {
             return "video/mp4";
+        }
+        // QuickTime .mov: moov, wide, mdat
+        if ((b[4] == 'm' && b[5] == 'o' && b[6] == 'o' && b[7] == 'v') ||
+            (b[4] == 'w' && b[5] == 'i' && b[6] == 'd' && b[7] == 'e') ||
+            (b[4] == 'm' && b[5] == 'd' && b[6] == 'a' && b[7] == 't')) {
+            return "video/quicktime";
+        }
+        // WebM / Matroska: 1A 45 DF A3
+        if ((b[0] & 0xFF) == 0x1A && (b[1] & 0xFF) == 0x45 && (b[2] & 0xFF) == 0xDF && (b[3] & 0xFF) == 0xA3) {
+            return "video/webm";
         }
         // PDF: %PDF
         if (b[0] == '%' && b[1] == 'P' && b[2] == 'D' && b[3] == 'F') {

@@ -6,7 +6,7 @@ import { getArticlesByAuthor, getArticles, getArticle, createArticle, updateArti
 import { IMPORTED_ARTICLES } from '../data/importedArticles';
 import { REGION_GROUPS } from '../data/regions';
 import { getMediaUrl } from '../utils/urlUtils';
-import { FileText, Send, Edit, Image as ImageIcon, CheckCircle, CheckCircle2, AlertCircle, PlusCircle, List, UserCheck, Globe, LifeBuoy, UploadCloud, Trash2, RefreshCw, X, Video, Film, Play, Tv, Sparkles, FileVideo, Camera, ShieldCheck } from 'lucide-react';
+import { FileText, Send, Edit, Image as ImageIcon, CheckCircle, CheckCircle2, AlertCircle, PlusCircle, List, UserCheck, Globe, LifeBuoy, UploadCloud, Trash2, RefreshCw, X, Video, Film, Play, Tv, Sparkles, FileVideo, Camera, ShieldCheck, Loader2 } from 'lucide-react';
 
 const extractYouTubeId = (url) => {
   if (!url) return null;
@@ -22,11 +22,11 @@ const JournalistSpace = () => {
   
   const [articles, setArticles] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [saving, setSaving] = useState(false);
   const [view, setView] = useState('list'); // 'list' or 'form'
   const [profileUploading, setProfileUploading] = useState(false);
   const [showCustomThumbnail, setShowCustomThumbnail] = useState(false);
-  const [isSubmitting, setIsSubmitting] = useState(false);
-  const [showVideoInArticle, setShowVideoInArticle] = useState(false);
+  const [showVideoModule, setShowVideoModule] = useState(false);
 
   const handleProfilePhotoChange = async (e) => {
     const file = e.target.files && e.target.files[0];
@@ -77,7 +77,7 @@ const JournalistSpace = () => {
   const [uploading, setUploading] = useState(false);
   const [message, setMessage] = useState({ text: '', type: '' }); // 'success' or 'error'
 
-  const categories = ["Politique", "Sécurité", "Économie", "Société", "Sport", "Culture", "Technologie", "Science", "Santé", "Environnement", "Vidéos"];
+  const categories = ["Politique", "Sécurité", "Économie", "Société", "Science", "Technologie", "Sport", "Culture", "Santé", "Environnement", "Vidéos"];
 
   const fetchMyArticles = async () => {
     setLoading(true);
@@ -133,7 +133,7 @@ const JournalistSpace = () => {
     if (showToast) {
       showToast(text, type);
     }
-    setTimeout(() => setMessage({ text: '', type: '' }), 5000);
+    setTimeout(() => setMessage({ text: '', type: '' }), 6000);
   };
 
   const handleFileChange = (e) => {
@@ -197,7 +197,8 @@ const JournalistSpace = () => {
     if (videoPreviewUrl) URL.revokeObjectURL(videoPreviewUrl);
     setVideoPreviewUrl(null);
     setVideoDuration('');
-    setShowVideoInArticle(false);
+    setShowVideoModule(false);
+    setShowCustomThumbnail(false);
 
     setTitle('');
     setSummary('');
@@ -215,14 +216,12 @@ const JournalistSpace = () => {
 
   const handleSave = async (e, targetStatus = 'DRAFT') => {
     if (e && e.preventDefault) e.preventDefault();
-    if (isSubmitting) return;
+    if (saving) return;
 
     if (!title || !title.trim()) {
       showMessage("Veuillez saisir au minimum le titre de la publication", "error");
       return;
     }
-
-    const hasVideo = publicationType === 'VIDEO' || Boolean(videoUrl && videoUrl.trim()) || Boolean(videoFile);
 
     if (publicationType === 'VIDEO') {
       if (videoSourceType === 'URL' && !videoUrl.trim() && !videoFile) {
@@ -235,17 +234,16 @@ const JournalistSpace = () => {
       }
     } else {
       if (!content || !content.trim()) {
-        showMessage("Veuillez remplir le contenu du texte de l'article", "error");
+        showMessage("Veuillez renseigner le corps de l'article", "error");
+        return;
+      }
+      if (!category) {
+        showMessage("Veuillez choisir une catégorie pour l'article", "error");
         return;
       }
     }
 
-    if (!category) {
-      showMessage("Veuillez sélectionner une catégorie", "error");
-      return;
-    }
-
-    setIsSubmitting(true);
+    setSaving(true);
 
     try {
       // Conversion UTC stricte selon le fuseau de référence sélectionné (Article 46)
@@ -260,22 +258,24 @@ const JournalistSpace = () => {
         utcPublicationDate = new Date().toISOString();
       }
 
-      // Téléversement vidéo si fichier sélectionné
+      // Téléversement vidéo si fichier sélectionné (en mode VIDEO ou ARTICLE)
       let finalVideoUrl = videoUrl.trim();
       if (videoFile) {
+        setVideoUploading(true);
+        showMessage("Téléversement de la vidéo en cours...", "info");
         try {
-          setVideoUploading(true);
           const media = await uploadMedia(videoFile, null, token);
           if (media && media.fileUrl) {
             finalVideoUrl = media.fileUrl;
             setVideoUrl(media.fileUrl);
           } else {
-            throw new Error("L'envoi de la vidéo a échoué. Le fichier est peut-être trop volumineux.");
+            throw new Error("L'envoi de la vidéo n'a pas retourné d'URL valide.");
           }
         } catch (vidErr) {
-          console.error("Téléversement vidéo:", vidErr);
-          showMessage("Échec de l'envoi de la vidéo : " + (vidErr.message || "Fichier trop volumineux ou connexion instable"), "error");
-          setIsSubmitting(false);
+          console.error("Téléversement vidéo échec:", vidErr);
+          showMessage("Échec du téléversement de la vidéo : " + (vidErr.message || "Vérifiez la taille du fichier ou la connexion."), "error");
+          setSaving(false);
+          setVideoUploading(false);
           return;
         } finally {
           setVideoUploading(false);
@@ -285,8 +285,8 @@ const JournalistSpace = () => {
       // Téléversement automatique de l'image de couverture si sélectionnée
       let finalImageUrl = mainImageUrl;
       if (selectedFile) {
+        setUploading(true);
         try {
-          setUploading(true);
           const media = await uploadMedia(selectedFile, null, token);
           if (media && media.fileUrl) {
             finalImageUrl = media.fileUrl;
@@ -304,8 +304,6 @@ const JournalistSpace = () => {
         const ytId = extractYouTubeId(finalVideoUrl);
         if (ytId) {
           finalImageUrl = `https://img.youtube.com/vi/${ytId}/hqdefault.jpg`;
-        } else {
-          finalImageUrl = 'https://images.unsplash.com/photo-1579783900882-c0d3dad7b119?auto=format&fit=crop&w=1200&q=80';
         }
       }
 
@@ -313,27 +311,33 @@ const JournalistSpace = () => {
       let finalTags = tags.trim();
       let finalContent = content.trim();
 
-      if (hasVideo && finalVideoUrl) {
-        const videoTag = `[VIDEO:${videoFormat || 'LONG'}]`;
-        const videoUrlTag = `[VIDEO_URL:${finalVideoUrl}]`;
+      // Si une vidéo est présente (soit en mode VIDEO soit attachée à l'article)
+      if (finalVideoUrl || publicationType === 'VIDEO') {
+        const videoTag = `[VIDEO:${videoFormat}]`;
+        const videoUrlTag = finalVideoUrl ? `[VIDEO_URL:${finalVideoUrl}]` : '';
         const durTag = videoDuration ? `[DURATION:${videoDuration.trim()}]` : (videoFormat === 'SHORT' ? '[DURATION:0:45]' : '[DURATION:10:00]');
         
-        const tagList = [finalTags, videoTag, videoUrlTag, durTag, '#video', '#lifechannel_tv', (videoFormat === 'SHORT' ? '#shorts' : '#reportage')].filter(Boolean);
-        finalTags = tagList.join(', ');
+        const extraTags = [videoTag, videoUrlTag, durTag, '#video', '#lifechannel_tv'];
+        if (videoFormat === 'SHORT') extraTags.push('#shorts');
+        else extraTags.push('#reportage');
 
-        if (!finalContent) {
+        const existingTagParts = finalTags ? finalTags.split(',').map(t => t.trim()).filter(Boolean) : [];
+        const combined = Array.from(new Set([...existingTagParts, ...extraTags]));
+        finalTags = combined.join(', ');
+
+        if (!finalContent && publicationType === 'VIDEO') {
           finalContent = summary.trim() || `Vidéo d'actualité au format ${videoFormat === 'SHORT' ? 'court (Reel/Short)' : 'grand format (Reportage/JT)'} disponible en visionnage haute définition sur LIFE CHANNEL Direct TV.`;
         }
       }
 
-      // Préservation de la catégorie choisie par l'auteur (Sécurité, Science, Politique, etc.)
-      const selectedCategory = category || (publicationType === 'VIDEO' ? 'Vidéos' : 'Politique');
+      // Préservation de la catégorie choisie par le rédacteur
+      const chosenCategory = category || (publicationType === 'VIDEO' ? 'Vidéos' : 'Politique');
 
       const payload = {
         title: title.trim(),
-        summary: summary.trim() || (hasVideo ? `Reportage vidéo : ${title.trim()}` : ''),
+        summary: summary.trim() || (publicationType === 'VIDEO' ? `Reportage vidéo : ${title.trim()}` : ''),
         content: finalContent,
-        category: selectedCategory,
+        category: chosenCategory,
         region,
         tags: finalTags,
         mainImageUrl: finalImageUrl,
@@ -345,24 +349,26 @@ const JournalistSpace = () => {
       if (articleId) {
         // Mode modification
         await updateArticle(articleId, payload, token);
-        showMessage("Publication mise à jour avec succès !");
+        showMessage("Publication mise à jour avec succès !", "success");
       } else {
         // Mode création immédiate sans délai ni restriction de fréquence
         await createArticle(payload, token);
         if (targetStatus === 'PUBLISHED') {
-          showMessage(hasVideo ? "Vidéo et publication mises en ligne avec succès !" : "Article publié immédiatement en ligne avec succès !");
+          showMessage("Publication mise en ligne immédiatement ! La direction a été notifiée.", "success");
         } else {
-          showMessage("Nouveau brouillon enregistré avec succès !");
+          showMessage("Nouveau brouillon enregistré !", "success");
         }
       }
       resetForm();
       setView('list');
       fetchMyArticles();
     } catch (error) {
-      console.error("Erreur publication:", error);
+      console.error("Erreur enregistrement article/vidéo:", error);
       showMessage("Erreur lors de la publication : " + (error.message || "Vérifiez votre connexion."), "error");
     } finally {
-      setIsSubmitting(false);
+      setSaving(false);
+      setUploading(false);
+      setVideoUploading(false);
     }
   };
 
@@ -393,7 +399,6 @@ const JournalistSpace = () => {
     const isVideo = article.category === 'Vidéos' || (article.tags && article.tags.includes('VIDEO'));
     if (isVideo) {
       setPublicationType('VIDEO');
-      setShowVideoInArticle(true);
       if (article.tags && article.tags.includes('[VIDEO:SHORT]')) {
         setVideoFormat('SHORT');
       } else {
@@ -410,7 +415,16 @@ const JournalistSpace = () => {
       }
     } else {
       setPublicationType('ARTICLE');
-      setShowVideoInArticle(false);
+      const matchUrl = article.tags && article.tags.match(/\[VIDEO_URL:([^\]]+)\]/);
+      if (matchUrl) {
+        setVideoUrl(matchUrl[1]);
+        setShowVideoModule(true);
+        setVideoSourceType('URL');
+      }
+      const matchDur = article.tags && article.tags.match(/\[DURATION:([^\]]+)\]/);
+      if (matchDur) {
+        setVideoDuration(matchDur[1]);
+      }
     }
 
     if (article.publicationDate) {
@@ -673,9 +687,7 @@ const JournalistSpace = () => {
               type="button"
               onClick={() => {
                 setPublicationType('VIDEO');
-                if (!category || category === 'Politique') {
-                  setCategory('Vidéos');
-                }
+                setCategory('Vidéos');
               }}
               style={{
                 flex: 1,
@@ -710,7 +722,7 @@ const JournalistSpace = () => {
             </button>
           </div>
 
-          <form onSubmit={(e) => handleSave(e, 'PUBLISHED')} noValidate>
+          <form onSubmit={(e) => handleSave(e, 'PUBLISHED')}>
             <div className="journalist-form-grid">
               <div className="form-group journalist-col-full">
                 <label className="form-label">{publicationType === 'VIDEO' ? "Titre de la vidéo / Reportage *" : "Titre de l'article *"}</label>
@@ -724,39 +736,38 @@ const JournalistSpace = () => {
                 />
               </div>
 
-              {/* Bouton pour intégrer une vidéo en mode article standard */}
-              {publicationType === 'ARTICLE' && !showVideoInArticle && (
-                <div className="form-group journalist-col-full" style={{ marginBottom: '8px' }}>
+              {/* Option d'ajout de vidéo pour un article standard */}
+              {publicationType === 'ARTICLE' && (
+                <div className="form-group journalist-col-full" style={{ marginBottom: '10px' }}>
                   <button
                     type="button"
-                    onClick={() => setShowVideoInArticle(true)}
+                    onClick={() => setShowVideoModule(!showVideoModule)}
+                    className="btn btn-secondary"
                     style={{
                       display: 'inline-flex',
                       alignItems: 'center',
-                      justifyContent: 'center',
                       gap: '8px',
-                      padding: '12px 16px',
-                      borderRadius: '8px',
-                      border: '1px dashed rgba(229, 169, 60, 0.45)',
-                      background: 'rgba(229, 169, 60, 0.05)',
-                      color: 'var(--primary)',
+                      padding: '10px 16px',
                       fontSize: '13px',
                       fontWeight: '700',
-                      cursor: 'pointer',
-                      width: '100%',
-                      boxSizing: 'border-box',
-                      transition: 'all 0.2s',
-                      touchAction: 'manipulation'
+                      borderColor: (showVideoModule || videoUrl || videoFile) ? 'var(--primary)' : 'rgba(255, 255, 255, 0.15)',
+                      background: (showVideoModule || videoUrl || videoFile) ? 'rgba(229, 169, 60, 0.12)' : 'rgba(255, 255, 255, 0.04)',
+                      color: (showVideoModule || videoUrl || videoFile) ? '#F5F3F0' : 'var(--text-muted)'
                     }}
                   >
-                    <Video size={16} />
-                    <span>+ Intégrer un reportage ou une vidéo (YouTube, TikTok, Facebook ou MP4)</span>
+                    <Video size={16} style={{ color: (showVideoModule || videoUrl || videoFile) ? 'var(--primary)' : 'inherit' }} />
+                    <span>{videoUrl || videoFile ? "Vidéo jointe à l'article" : "Ajouter une vidéo à cet article (Optionnel)"}</span>
+                    {(videoUrl || videoFile) && (
+                      <span style={{ fontSize: '11px', color: '#10b981', background: 'rgba(16, 185, 129, 0.15)', padding: '2px 8px', borderRadius: '12px' }}>
+                        Vidéo active
+                      </span>
+                    )}
                   </button>
                 </div>
               )}
 
               {/* MODULE DÉDIÉ PUBLICATION VIDÉO */}
-              {(publicationType === 'VIDEO' || showVideoInArticle) && (
+              {(publicationType === 'VIDEO' || showVideoModule || videoUrl || videoFile) && (
                 <div className="form-group journalist-col-full video-config-module">
                   <div style={{ display: 'flex', alignItems: 'center', gap: '10px', marginBottom: '18px' }}>
                     <div style={{ width: '32px', height: '32px', borderRadius: '8px', background: 'rgba(229, 169, 60, 0.15)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
@@ -770,30 +781,6 @@ const JournalistSpace = () => {
                         Choisissez le format d'affichage adapté aux smartphones ou aux grands écrans.
                       </p>
                     </div>
-                    {publicationType === 'ARTICLE' && (
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setShowVideoInArticle(false);
-                          handleClearVideo();
-                        }}
-                        style={{
-                          marginLeft: 'auto',
-                          background: 'transparent',
-                          border: '1px solid rgba(255, 255, 255, 0.15)',
-                          borderRadius: '6px',
-                          color: '#94a3b8',
-                          padding: '4px 10px',
-                          cursor: 'pointer',
-                          fontSize: '12px',
-                          display: 'inline-flex',
-                          alignItems: 'center',
-                          gap: '4px'
-                        }}
-                      >
-                        <X size={14} /> Retirer la vidéo
-                      </button>
-                    )}
                   </div>
 
                   {/* Choix du format : Format Court (Shorts 9:16) vs Grand Format (16:9) */}
@@ -901,8 +888,9 @@ const JournalistSpace = () => {
                             </button>
                           </div>
                         ) : (
-                          <label className="image-dropzone" style={{ minHeight: '100px', padding: '20px' }}>
+                          <label htmlFor="article-video-file-upload" className="image-dropzone" style={{ minHeight: '100px', padding: '20px', cursor: 'pointer' }}>
                             <input
+                              id="article-video-file-upload"
                               type="file"
                               accept="video/mp4,video/webm,video/quicktime"
                               onChange={handleVideoFileChange}
@@ -1258,23 +1246,21 @@ const JournalistSpace = () => {
                 type="button" 
                 className="btn btn-secondary" 
                 onClick={() => setView('list')}
-                disabled={isSubmitting}
-                style={{ touchAction: 'manipulation' }}
+                disabled={saving || videoUploading || uploading}
               >
                 Annuler
               </button>
               <button 
                 type="button" 
                 className="btn btn-secondary"
+                disabled={saving || videoUploading || uploading}
                 onClick={(e) => handleSave(e, 'DRAFT')}
-                disabled={isSubmitting}
                 style={{ 
                   display: 'inline-flex', 
                   alignItems: 'center', 
-                  gap: '8px', 
-                  touchAction: 'manipulation',
-                  cursor: isSubmitting ? 'not-allowed' : 'pointer',
-                  opacity: isSubmitting ? 0.7 : 1
+                  gap: '8px',
+                  opacity: (saving || videoUploading || uploading) ? 0.6 : 1,
+                  cursor: (saving || videoUploading || uploading) ? 'not-allowed' : 'pointer'
                 }}
               >
                 <FileText size={16} /> Enregistrer comme Brouillon
@@ -1282,30 +1268,43 @@ const JournalistSpace = () => {
               <button 
                 type="button" 
                 className="btn btn-primary"
+                disabled={saving || videoUploading || uploading}
                 onClick={(e) => handleSave(e, 'PUBLISHED')}
-                disabled={isSubmitting}
                 style={{ 
                   display: 'inline-flex', 
                   alignItems: 'center', 
                   gap: '8px',
-                  background: 'linear-gradient(135deg, #E5A93C 0%, #D97706 100%)',
+                  background: (saving || videoUploading || uploading) 
+                    ? 'rgba(229, 169, 60, 0.5)' 
+                    : 'linear-gradient(135deg, #E5A93C 0%, #D97706 100%)',
                   color: '#1a1412',
                   fontWeight: '800',
                   boxShadow: '0 4px 16px rgba(229, 169, 60, 0.3)',
-                  touchAction: 'manipulation',
-                  cursor: isSubmitting ? 'not-allowed' : 'pointer',
-                  opacity: isSubmitting ? 0.75 : 1
+                  opacity: (saving || videoUploading || uploading) ? 0.75 : 1,
+                  cursor: (saving || videoUploading || uploading) ? 'not-allowed' : 'pointer'
                 }}
               >
-                {isSubmitting ? (
+                {(saving || videoUploading || uploading) ? (
                   <>
-                    <RefreshCw size={16} className="animate-spin" />
-                    <span>{videoUploading ? "Envoi de la vidéo..." : "Publication en cours..."}</span>
+                    <Loader2 size={16} className="spin" />
+                    <span>
+                      {videoUploading 
+                        ? "Téléversement de la vidéo..." 
+                        : (uploading 
+                          ? "Téléversement de l'image..." 
+                          : "Publication en cours...")}
+                    </span>
                   </>
                 ) : (
                   <>
-                    <Globe size={16} />
-                    <span>{articleId ? "Enregistrer les modifications" : (publicationType === 'VIDEO' ? "Publier la vidéo en direct" : "Publier immédiatement en ligne")}</span>
+                    <Globe size={16} /> 
+                    <span>
+                      {articleId 
+                        ? "Enregistrer les modifications" 
+                        : ((publicationType === 'VIDEO' || videoUrl || videoFile) 
+                          ? "Publier immédiatement en ligne" 
+                          : "Publier immédiatement en ligne")}
+                    </span>
                   </>
                 )}
               </button>

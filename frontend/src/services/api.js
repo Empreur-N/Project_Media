@@ -7,8 +7,9 @@ export const apiCall = async (endpoint, method = 'GET', body = null, token = nul
     'Content-Type': 'application/json',
   };
   
-  if (token) {
-    headers['Authorization'] = `Bearer ${token}`;
+  const effectiveToken = token || (typeof window !== 'undefined' ? localStorage.getItem('token') : null);
+  if (effectiveToken) {
+    headers['Authorization'] = `Bearer ${effectiveToken}`;
   }
   
   const config = {
@@ -137,8 +138,9 @@ export const uploadMedia = async (file, articleId = null, token = null) => {
   }
 
   const headers = {};
-  if (token) {
-    headers['Authorization'] = `Bearer ${token}`;
+  const effectiveToken = token || (typeof window !== 'undefined' ? localStorage.getItem('token') : null);
+  if (effectiveToken) {
+    headers['Authorization'] = `Bearer ${effectiveToken}`;
   }
 
   try {

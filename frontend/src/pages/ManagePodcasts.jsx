@@ -21,7 +21,7 @@ const ManagePodcasts = () => {
   const [coverFile, setCoverFile] = useState(null);
   const [uploading, setUploading] = useState(false);
 
-  const categories = ["Politique", "Sécurité", "Économie", "Société", "Sport", "Culture", "Technologie", "Science", "Santé", "Environnement"];
+  const categories = ["Politique", "Sécurité", "Économie", "Société", "Science", "Technologie", "Sport", "Culture", "Santé", "Environnement"];
 
   const fetchEpisodes = async () => {
     setLoading(true);
