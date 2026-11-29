@@ -68,18 +68,30 @@ public class MediaController {
                 }
             }
 
-            String detectedMime = detectRealMimeType(headerBytes);
-            if (detectedMime == null) {
-                return ResponseEntity.status(HttpStatus.BAD_REQUEST)
-                        .body(Map.of("message", "Format de fichier non autorisé ou signature binaire (Magic Bytes) invalide"));
-            }
-
-            // 2. Génération d'un nom unique UUID
+            // 2. Génération d'un nom unique UUID et détection d'extension
             String originalFileName = file.getOriginalFilename();
             String fileExtension = "";
             if (originalFileName != null && originalFileName.contains(".")) {
                 fileExtension = originalFileName.substring(originalFileName.lastIndexOf(".")).toLowerCase();
             }
+
+            String detectedMime = detectRealMimeType(headerBytes);
+            if (detectedMime == null) {
+                String cType = file.getContentType();
+                if (cType != null && (cType.startsWith("video/") || cType.startsWith("image/") || cType.startsWith("audio/"))) {
+                    detectedMime = cType;
+                } else if (fileExtension.equals(".mp4") || fileExtension.equals(".m4v")) {
+                    detectedMime = "video/mp4";
+                } else if (fileExtension.equals(".mov")) {
+                    detectedMime = "video/quicktime";
+                } else if (fileExtension.equals(".webm")) {
+                    detectedMime = "video/webm";
+                } else {
+                    return ResponseEntity.status(HttpStatus.BAD_REQUEST)
+                            .body(Map.of("message", "Format de fichier non autorisé ou signature binaire (Magic Bytes) invalide"));
+                }
+            }
+
             String baseUuid = UUID.randomUUID().toString();
             String newFileName = baseUuid + fileExtension;
             

@@ -75,6 +75,8 @@ const translations = {
     regionAsia: 'Asie',
     regionMiddleEast: 'Moyen-Orient',
     regionEconomy: 'Économie',
+    regionSecurite: 'Sécurité & Défense',
+    regionScience: 'Science & Savoirs',
     regionSports: 'Sports',
     regionCulture: 'Culture & Société',
 
@@ -160,6 +162,8 @@ const translations = {
     regionAsia: 'Asia',
     regionMiddleEast: 'Middle East',
     regionEconomy: 'Economy',
+    regionSecurite: 'Security & Defense',
+    regionScience: 'Science & Tech',
     regionSports: 'Sports',
     regionCulture: 'Culture & Society',
 
@@ -245,6 +249,8 @@ const translations = {
     regionAsia: 'Asia',
     regionMiddleEast: 'Oriente Medio',
     regionEconomy: 'Economía',
+    regionSecurite: 'Seguridad y Defensa',
+    regionScience: 'Ciencia y Tecnología',
     regionSports: 'Deportes',
     regionCulture: 'Cultura y Sociedad',
 

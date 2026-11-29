@@ -186,6 +186,8 @@ const WeatherWidget = () => {
 const TOPIC_LABELS = {
   RDC: { label: 'RDC & Kinshasa', color: '#38bdf8' },
   AFRIQUE: { label: 'Afrique', color: '#f59e0b' },
+  SECURITE: { label: 'Sécurité & Défense', color: '#ef4444' },
+  SCIENCE: { label: 'Science & Savoirs', color: '#06b6d4' },
   MONDE: { label: 'Monde', color: '#10b981' },
   EUROPE: { label: 'Europe', color: '#60a5fa' },
   AMERIQUE: { label: 'Amérique', color: '#f43f5e' },
@@ -247,6 +249,15 @@ const matchesTopic = (art, topicKey) => {
       return cat.includes('sport') || txt.includes('football') || txt.includes('can ') || 
              txt.includes('léopards') || txt.includes('fifa') || txt.includes('champions league') || 
              txt.includes('match') || txt.includes('ronaldo') || txt.includes('messi') || txt.includes('wissa') || txt.includes('desabre');
+    case 'SECURITE':
+      return cat.includes('sécurit') || cat.includes('securit') || txt.includes('fardc') || 
+             txt.includes('armée') || txt.includes('police') || txt.includes('rebelle') || 
+             txt.includes('m23') || txt.includes('wazalendo') || txt.includes('militaire') || 
+             txt.includes('défense') || txt.includes('combat') || txt.includes('sécurité');
+    case 'SCIENCE':
+      return cat.includes('scien') || cat.includes('techno') || txt.includes('technologie') || 
+             txt.includes('santé') || txt.includes('recherche') || txt.includes('innovation') || 
+             txt.includes('médical') || txt.includes('climat') || txt.includes('espace');
     case 'CULTURE':
       return cat.includes('cultur') || cat.includes('société') || txt.includes('musique') || 
              txt.includes('rumba') || txt.includes('festival') || txt.includes('cinéma') || 

@@ -6,6 +6,7 @@ import { getArticlesByAuthor, getArticles, getArticle, createArticle, updateArti
 import { IMPORTED_ARTICLES } from '../data/importedArticles';
 import { REGION_GROUPS } from '../data/regions';
 import { getMediaUrl } from '../utils/urlUtils';
+import { CATEGORY_FALLBACK_IMAGES } from '../utils/imageUtils';
 import { FileText, Send, Edit, Image as ImageIcon, CheckCircle, CheckCircle2, AlertCircle, PlusCircle, List, UserCheck, Globe, LifeBuoy, UploadCloud, Trash2, RefreshCw, X, Video, Film, Play, Tv, Sparkles, FileVideo, Camera, ShieldCheck, Loader2 } from 'lucide-react';
 
 const extractYouTubeId = (url) => {
@@ -131,7 +132,10 @@ const JournalistSpace = () => {
   const showMessage = (text, type = 'success') => {
     setMessage({ text, type });
     if (showToast) {
-      showToast(text, type);
+      showToast(text, type === 'error' ? 'error' : (type === 'info' ? 'info' : 'success'));
+    }
+    if (type === 'error') {
+      window.scrollTo({ top: 0, behavior: 'smooth' });
     }
     setTimeout(() => setMessage({ text: '', type: '' }), 6000);
   };
@@ -218,27 +222,30 @@ const JournalistSpace = () => {
     if (e && e.preventDefault) e.preventDefault();
     if (saving) return;
 
-    if (!title || !title.trim()) {
+    const trimmedTitle = (title || '').trim();
+    if (!trimmedTitle) {
       showMessage("Veuillez saisir au minimum le titre de la publication", "error");
       return;
     }
 
+    const trimmedVideoUrl = (videoUrl || '').trim();
+    const hasVideo = Boolean(trimmedVideoUrl || videoFile);
+    const trimmedContent = (content || '').trim();
+    const trimmedSummary = (summary || '').trim();
+
     if (publicationType === 'VIDEO') {
-      if (videoSourceType === 'URL' && !videoUrl.trim() && !videoFile) {
+      if (videoSourceType === 'URL' && !trimmedVideoUrl && !videoFile) {
         showMessage("Veuillez renseigner le lien de la vidéo (YouTube, TikTok, Facebook ou lien direct)", "error");
         return;
       }
-      if (videoSourceType === 'UPLOAD' && !videoFile && !videoUrl.trim()) {
+      if (videoSourceType === 'UPLOAD' && !videoFile && !trimmedVideoUrl) {
         showMessage("Veuillez sélectionner un fichier vidéo à téléverser", "error");
         return;
       }
     } else {
-      if (!content || !content.trim()) {
-        showMessage("Veuillez renseigner le corps de l'article", "error");
-        return;
-      }
-      if (!category) {
-        showMessage("Veuillez choisir une catégorie pour l'article", "error");
+      // Mode ARTICLE standard ou avec vidéo
+      if (!trimmedContent && !trimmedSummary && !hasVideo) {
+        showMessage("Veuillez renseigner le corps ou le résumé de l'article", "error");
         return;
       }
     }
@@ -259,7 +266,7 @@ const JournalistSpace = () => {
       }
 
       // Téléversement vidéo si fichier sélectionné (en mode VIDEO ou ARTICLE)
-      let finalVideoUrl = videoUrl.trim();
+      let finalVideoUrl = trimmedVideoUrl;
       if (videoFile) {
         setVideoUploading(true);
         showMessage("Téléversement de la vidéo en cours...", "info");
@@ -307,12 +314,28 @@ const JournalistSpace = () => {
         }
       }
 
+      // Préservation de la catégorie choisie par le rédacteur
+      const chosenCategory = category || (publicationType === 'VIDEO' ? 'Vidéos' : 'Politique');
+
+      // Fallback automatique d'image si aucune couverture n'est fournie pour éviter toute rupture d'affichage
+      if (!finalImageUrl) {
+        finalImageUrl = CATEGORY_FALLBACK_IMAGES[chosenCategory] || CATEGORY_FALLBACK_IMAGES.Default;
+      }
+
       // Préparation des métadonnées et balises vidéo
       let finalTags = tags.trim();
-      let finalContent = content.trim();
+      let finalContent = trimmedContent;
+
+      if (!finalContent) {
+        if (trimmedSummary) {
+          finalContent = trimmedSummary;
+        } else if (hasVideo || publicationType === 'VIDEO') {
+          finalContent = `Vidéo d'actualité au format ${videoFormat === 'SHORT' ? 'court (Reel/Short)' : 'grand format (Reportage/JT)'} disponible en visionnage haute définition sur LIFE CHANNEL Direct TV.`;
+        }
+      }
 
       // Si une vidéo est présente (soit en mode VIDEO soit attachée à l'article)
-      if (finalVideoUrl || publicationType === 'VIDEO') {
+      if (finalVideoUrl || publicationType === 'VIDEO' || hasVideo) {
         const videoTag = `[VIDEO:${videoFormat}]`;
         const videoUrlTag = finalVideoUrl ? `[VIDEO_URL:${finalVideoUrl}]` : '';
         const durTag = videoDuration ? `[DURATION:${videoDuration.trim()}]` : (videoFormat === 'SHORT' ? '[DURATION:0:45]' : '[DURATION:10:00]');
@@ -324,14 +347,7 @@ const JournalistSpace = () => {
         const existingTagParts = finalTags ? finalTags.split(',').map(t => t.trim()).filter(Boolean) : [];
         const combined = Array.from(new Set([...existingTagParts, ...extraTags]));
         finalTags = combined.join(', ');
-
-        if (!finalContent && publicationType === 'VIDEO') {
-          finalContent = summary.trim() || `Vidéo d'actualité au format ${videoFormat === 'SHORT' ? 'court (Reel/Short)' : 'grand format (Reportage/JT)'} disponible en visionnage haute définition sur LIFE CHANNEL Direct TV.`;
-        }
       }
-
-      // Préservation de la catégorie choisie par le rédacteur
-      const chosenCategory = category || (publicationType === 'VIDEO' ? 'Vidéos' : 'Politique');
 
       const payload = {
         title: title.trim(),
@@ -722,7 +738,7 @@ const JournalistSpace = () => {
             </button>
           </div>
 
-          <form onSubmit={(e) => handleSave(e, 'PUBLISHED')}>
+          <form onSubmit={(e) => handleSave(e, 'PUBLISHED')} noValidate>
             <div className="journalist-form-grid">
               <div className="form-group journalist-col-full">
                 <label className="form-label">{publicationType === 'VIDEO' ? "Titre de la vidéo / Reportage *" : "Titre de l'article *"}</label>
@@ -732,7 +748,6 @@ const JournalistSpace = () => {
                   value={title}
                   onChange={(e) => setTitle(e.target.value)}
                   placeholder={publicationType === 'VIDEO' ? "Ex: JT 20h : Déclaration exclusive du président à Kinshasa" : "Saisissez un titre percutant"}
-                  required
                 />
               </div>
 
@@ -1236,7 +1251,6 @@ const JournalistSpace = () => {
                   onChange={(e) => setContent(e.target.value)}
                   rows={publicationType === 'VIDEO' ? "6" : "12"}
                   placeholder={publicationType === 'VIDEO' ? "Notes de contexte, résumé des déclarations ou transcription du reportage..." : "Rédigez le corps de l'article. Utilisez des doubles retours à la ligne pour créer des paragraphes."}
-                  required={publicationType !== 'VIDEO'}
                 />
               </div>
             </div>
@@ -1247,6 +1261,7 @@ const JournalistSpace = () => {
                 className="btn btn-secondary" 
                 onClick={() => setView('list')}
                 disabled={saving || videoUploading || uploading}
+                style={{ minHeight: '44px', touchAction: 'manipulation' }}
               >
                 Annuler
               </button>
@@ -1259,6 +1274,8 @@ const JournalistSpace = () => {
                   display: 'inline-flex', 
                   alignItems: 'center', 
                   gap: '8px',
+                  minHeight: '44px',
+                  touchAction: 'manipulation',
                   opacity: (saving || videoUploading || uploading) ? 0.6 : 1,
                   cursor: (saving || videoUploading || uploading) ? 'not-allowed' : 'pointer'
                 }}
@@ -1266,7 +1283,7 @@ const JournalistSpace = () => {
                 <FileText size={16} /> Enregistrer comme Brouillon
               </button>
               <button 
-                type="button" 
+                type="submit" 
                 className="btn btn-primary"
                 disabled={saving || videoUploading || uploading}
                 onClick={(e) => handleSave(e, 'PUBLISHED')}
@@ -1274,6 +1291,8 @@ const JournalistSpace = () => {
                   display: 'inline-flex', 
                   alignItems: 'center', 
                   gap: '8px',
+                  minHeight: '44px',
+                  touchAction: 'manipulation',
                   background: (saving || videoUploading || uploading) 
                     ? 'rgba(229, 169, 60, 0.5)' 
                     : 'linear-gradient(135deg, #E5A93C 0%, #D97706 100%)',

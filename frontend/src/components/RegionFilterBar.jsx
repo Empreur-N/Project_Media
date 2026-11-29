@@ -13,6 +13,8 @@ const REGIONS = [
   { id: 'ASIE', labelKey: 'regionAsia', defaultLabel: 'Asie', color: '#ec4899' },
   { id: 'MOYEN_ORIENT', labelKey: 'regionMiddleEast', defaultLabel: 'Moyen-Orient', color: '#fb923c' },
   { id: 'ECONOMIE', labelKey: 'regionEconomy', defaultLabel: 'Économie', color: '#34d399' },
+  { id: 'SECURITE', labelKey: 'regionSecurite', defaultLabel: 'Sécurité', color: '#ef4444' },
+  { id: 'SCIENCE', labelKey: 'regionScience', defaultLabel: 'Science', color: '#06b6d4' },
   { id: 'SPORT', labelKey: 'regionSports', defaultLabel: 'Sports', color: '#a78bfa' },
   { id: 'CULTURE', labelKey: 'regionCulture', defaultLabel: 'Culture & Société', color: '#fbbf24' },
 ];
