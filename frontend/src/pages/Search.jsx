@@ -13,7 +13,7 @@ const Search = () => {
   const [results, setResults] = useState([]);
   const [loading, setLoading] = useState(false);
 
-  const categories = ["Politique", "Économie", "Société", "Sport", "Culture", "Technologie", "Santé", "Environnement"];
+  const categories = ["Politique", "Sécurité", "Économie", "Société", "Sport", "Culture", "Technologie", "Science", "Santé", "Environnement"];
   const regions = ["Kinshasa", "Haut-Katanga", "Lualaba", "Nord-Kivu", "Sud-Kivu", "Kongo-Central"];
 
   const getFallbackSearchResults = (q, cat, reg) => {

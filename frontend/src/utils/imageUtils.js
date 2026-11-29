@@ -14,7 +14,9 @@ export const generateCategorySvgDataUri = (category = 'Actualité') => {
     Culture: { bg1: '#140f0c', bg2: '#2e1925', accent: '#D8B4FE', tag: 'CULTURE' },
     Environnement: { bg1: '#140f0c', bg2: '#1f2618', accent: '#C0C0C0', tag: 'ENVIRONNEMENT' },
     Politique: { bg1: '#140f0c', bg2: '#2c1414', accent: '#D8B4FE', tag: 'POLITIQUE' },
+    Sécurité: { bg1: '#1c1917', bg2: '#292524', accent: '#ef4444', tag: 'SÉCURITÉ' },
     Technologie: { bg1: '#140f0c', bg2: '#1e1b2e', accent: '#D8B4FE', tag: 'TECH' },
+    Science: { bg1: '#0f172a', bg2: '#1e293b', accent: '#38bdf8', tag: 'SCIENCE' },
     Santé: { bg1: '#140f0c', bg2: '#182422', accent: '#C0C0C0', tag: 'SANTÉ' },
   };
   const theme = catColors[category] || { bg1: '#140f0c', bg2: '#281c16', accent: '#D8B4FE', tag: 'ACTUALITÉ' };
@@ -51,6 +53,8 @@ export const CATEGORY_FALLBACK_IMAGES = {
   Environnement: "https://images.unsplash.com/photo-1542601906990-b4d3fb778b09?q=80&w=1200",
   Politique: "https://images.unsplash.com/photo-1541872703-74c5e44368f9?q=80&w=1200",
   Technologie: "https://images.unsplash.com/photo-1519389950473-47ba0277781c?q=80&w=1200",
+  Science: "https://images.unsplash.com/photo-1507668077129-56e32842fceb?q=80&w=1200",
+  Sécurité: "https://images.unsplash.com/photo-1557597774-9d273605dfa9?q=80&w=1200",
   Santé: "https://images.unsplash.com/photo-1532938911079-1b06ac7ceec7?q=80&w=1200",
   Default: "https://images.unsplash.com/photo-1504711434969-e33886168f5c?q=80&w=1200"
 };

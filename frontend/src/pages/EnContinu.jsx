@@ -10,9 +10,11 @@ const CATEGORIES = [
   'TOUT',
   'RDC',
   'AFRIQUE',
+  'SÉCURITÉ',
   'MONDE',
   'MOYEN-ORIENT',
   'ÉCONOMIE',
+  'SCIENCE',
   'SPORT',
   'CULTURE'
 ];

@@ -268,7 +268,7 @@ const Home = () => {
   const [region, setRegion] = useState('');
   const [searchQuery, setSearchQuery] = useState('');
 
-  const categories = ["Politique", "Économie", "Société", "Sport", "Culture", "Technologie", "Santé", "Environnement"];
+  const categories = ["Politique", "Sécurité", "Économie", "Société", "Sport", "Culture", "Technologie", "Science", "Santé", "Environnement"];
   const regions = ["Kinshasa", "Haut-Katanga", "Lualaba", "Nord-Kivu", "Sud-Kivu", "Kongo-Central"];
 
   // Tri strict : dépêches les plus récentes en tête de liste

@@ -25,7 +25,7 @@ public class Article implements Serializable {
     @Column(nullable = false, length = 255)
     private String title;
 
-    @Column(length = 1000)
+    @Column(columnDefinition = "TEXT")
     private String summary;
 
     @Column(nullable = false, columnDefinition = "TEXT")
@@ -36,6 +36,7 @@ public class Article implements Serializable {
 
     private String region;
 
+    @Column(columnDefinition = "TEXT")
     private String tags;
 
     @Column(name = "main_image_url")
