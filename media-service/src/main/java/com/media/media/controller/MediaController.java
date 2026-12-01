@@ -20,11 +20,31 @@ import java.nio.file.StandardCopyOption;
 import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 
 @RestController
 @RequestMapping("/api/medias")
 public class MediaController {
+
+    private static final Set<String> ALLOWED_EXTENSIONS = Set.of(
+            ".jpg", ".jpeg", ".png", ".gif", ".webp",
+            ".mp3", ".wav", ".m4a", ".aac", ".ogg",
+            ".mp4", ".m4v", ".mov", ".webm",
+            ".pdf"
+    );
+
+    private static final Map<String, String> MIME_TO_DEFAULT_EXT = Map.of(
+            "image/jpeg", ".jpg",
+            "image/png", ".png",
+            "image/gif", ".gif",
+            "image/webp", ".webp",
+            "audio/mpeg", ".mp3",
+            "video/mp4", ".mp4",
+            "video/quicktime", ".mov",
+            "video/webm", ".webm",
+            "application/pdf", ".pdf"
+    );
 
     private final MediaMetadataRepository mediaMetadataRepository;
     private final Path fileStorageLocation;
@@ -68,35 +88,58 @@ public class MediaController {
                 }
             }
 
-            // 2. Génération d'un nom unique UUID et détection d'extension
+            // 2. Liste blanche stricte d'extensions & interdiction des scripts exécutables (OWASP Unrestricted Upload)
             String originalFileName = file.getOriginalFilename();
             String fileExtension = "";
             if (originalFileName != null && originalFileName.contains(".")) {
-                fileExtension = originalFileName.substring(originalFileName.lastIndexOf(".")).toLowerCase();
+                fileExtension = originalFileName.substring(originalFileName.lastIndexOf(".")).toLowerCase().trim();
+            }
+
+            if (!fileExtension.isEmpty() && !ALLOWED_EXTENSIONS.contains(fileExtension)) {
+                return ResponseEntity.status(HttpStatus.BAD_REQUEST)
+                        .body(Map.of("message", "Type de fichier interdit : les scripts et exécutables ne sont pas autorisés."));
             }
 
             String detectedMime = detectRealMimeType(headerBytes);
             if (detectedMime == null) {
                 String cType = file.getContentType();
-                if (cType != null && (cType.startsWith("video/") || cType.startsWith("image/") || cType.startsWith("audio/"))) {
-                    detectedMime = cType;
-                } else if (fileExtension.equals(".mp4") || fileExtension.equals(".m4v")) {
+                // Bloquer explicitement SVG, HTML et scripts même en fallback MIME mobile
+                if (cType != null && (cType.toLowerCase().contains("svg") || cType.toLowerCase().contains("html") || cType.toLowerCase().contains("script"))) {
+                    return ResponseEntity.status(HttpStatus.BAD_REQUEST)
+                            .body(Map.of("message", "Format actif ou script non autorisé."));
+                }
+                if (fileExtension.equals(".mp4") || fileExtension.equals(".m4v")) {
                     detectedMime = "video/mp4";
                 } else if (fileExtension.equals(".mov")) {
                     detectedMime = "video/quicktime";
                 } else if (fileExtension.equals(".webm")) {
                     detectedMime = "video/webm";
+                } else if (cType != null && ALLOWED_EXTENSIONS.contains(fileExtension)
+                        && (cType.startsWith("video/") || cType.startsWith("audio/"))) {
+                    detectedMime = cType;
                 } else {
                     return ResponseEntity.status(HttpStatus.BAD_REQUEST)
-                            .body(Map.of("message", "Format de fichier non autorisé ou signature binaire (Magic Bytes) invalide"));
+                            .body(Map.of("message", "Format de fichier non autorisé ou signature binaire (Magic Bytes) invalide."));
                 }
             }
 
+            String safeExtension = ALLOWED_EXTENSIONS.contains(fileExtension)
+                    ? fileExtension
+                    : MIME_TO_DEFAULT_EXT.getOrDefault(detectedMime, ".bin");
+            if (".bin".equals(safeExtension)) {
+                return ResponseEntity.status(HttpStatus.BAD_REQUEST)
+                        .body(Map.of("message", "Extension de fichier non autorisée."));
+            }
+
             String baseUuid = UUID.randomUUID().toString();
-            String newFileName = baseUuid + fileExtension;
+            String newFileName = baseUuid + safeExtension;
             
-            // Stockage physique du fichier original
-            Path targetLocation = this.fileStorageLocation.resolve(newFileName);
+            // Stockage physique isolé (hors racine web) avec protection contre Path Traversal
+            Path targetLocation = this.fileStorageLocation.resolve(newFileName).normalize();
+            if (!targetLocation.startsWith(this.fileStorageLocation)) {
+                return ResponseEntity.status(HttpStatus.BAD_REQUEST)
+                        .body(Map.of("message", "Chemin de destination invalide."));
+            }
             Files.copy(file.getInputStream(), targetLocation, StandardCopyOption.REPLACE_EXISTING);
 
             // Construction de l'URL d'accès
@@ -238,23 +281,33 @@ public class MediaController {
         return "/api/medias/files/" + variantFileName;
     }
 
-    // Récupérer le fichier physique binaire
+    // Récupérer le fichier physique binaire (Protection stricte contre Path Traversal & MIME sniffing)
     @GetMapping("/files/{filename:.+}")
     public ResponseEntity<?> getFile(@PathVariable String filename) {
+        if (filename == null || filename.isBlank() || filename.contains("..") || filename.contains("/") || filename.contains("\\") || filename.contains("\0")) {
+            return ResponseEntity.status(HttpStatus.BAD_REQUEST)
+                    .body(Map.of("message", "Nom de fichier invalide"));
+        }
         try {
             Path filePath = this.fileStorageLocation.resolve(filename).normalize();
+            if (!filePath.startsWith(this.fileStorageLocation)) {
+                return ResponseEntity.status(HttpStatus.FORBIDDEN)
+                        .body(Map.of("message", "Accès interdit au chemin demandé"));
+            }
             Resource resource = new UrlResource(filePath.toUri());
 
-            if (resource.exists()) {
+            if (resource.exists() && resource.isReadable()) {
                 // Détecter le content-type
                 String contentType = Files.probeContentType(filePath);
                 if (contentType == null) {
                     contentType = "application/octet-stream";
                 }
+                String safeHeaderName = (resource.getFilename() != null ? resource.getFilename() : "file").replaceAll("[^a-zA-Z0-9._-]", "_");
 
                 return ResponseEntity.ok()
                         .contentType(MediaType.parseMediaType(contentType))
-                        .header(HttpHeaders.CONTENT_DISPOSITION, "inline; filename=\"" + resource.getFilename() + "\"")
+                        .header("X-Content-Type-Options", "nosniff")
+                        .header(HttpHeaders.CONTENT_DISPOSITION, "inline; filename=\"" + safeHeaderName + "\"")
                         .body(resource);
             } else {
                 return ResponseEntity.status(HttpStatus.NOT_FOUND)

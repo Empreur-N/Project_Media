@@ -3,6 +3,7 @@ package com.media.comment.controller;
 import com.media.comment.model.Comment;
 import com.media.comment.model.CommentStatus;
 import com.media.comment.repository.CommentRepository;
+import com.media.comment.security.InputSanitizer;
 import jakarta.validation.Valid;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -28,16 +29,37 @@ public class CommentController {
         return ResponseEntity.ok(comments);
     }
 
-    // Publier un nouveau commentaire
+    // Publier un nouveau commentaire (Sanitization XSS & identité vérifiée)
     @PostMapping
-    public ResponseEntity<?> createComment(@Valid @RequestBody Comment comment) {
+    public ResponseEntity<?> createComment(
+            @Valid @RequestBody Comment comment,
+            @RequestHeader(value = "X-Auth-User", required = false) String authUser,
+            @RequestHeader(value = "X-Auth-Role", required = false) String authRole) {
+        String cleanContent = InputSanitizer.sanitizePlainText(comment.getContent());
+        if (cleanContent == null || cleanContent.isBlank()) {
+            return ResponseEntity.status(HttpStatus.BAD_REQUEST)
+                    .body(Map.of("message", "Le commentaire ne peut pas être vide."));
+        }
+        comment.setContent(cleanContent);
+        if (authUser != null && !authUser.isBlank()) {
+            comment.setUsername(authUser);
+        } else if (comment.getUsername() != null) {
+            comment.setUsername(InputSanitizer.sanitizePlainText(comment.getUsername()));
+        }
+        if (authRole != null && !authRole.isBlank()) {
+            comment.setUserRole(authRole);
+        } else if (comment.getUserRole() != null) {
+            comment.setUserRole(InputSanitizer.sanitizePlainText(comment.getUserRole()));
+        }
+        if (comment.getAuthorName() == null || comment.getAuthorName().trim().isEmpty()) {
+            comment.setAuthorName(comment.getUsername());
+        } else {
+            comment.setAuthorName(InputSanitizer.sanitizePlainText(comment.getAuthorName()));
+        }
         comment.setStatus(CommentStatus.APPROVED); // Approuvé par défaut
         comment.setFlagCount(0);
         if (comment.getLikesCount() < 0) {
             comment.setLikesCount(0);
-        }
-        if (comment.getAuthorName() == null || comment.getAuthorName().trim().isEmpty()) {
-            comment.setAuthorName(comment.getUsername());
         }
         Comment saved = commentRepository.save(comment);
         return ResponseEntity.status(HttpStatus.CREATED).body(saved);
@@ -56,13 +78,28 @@ public class CommentController {
         return ResponseEntity.ok(Map.of("likesCount", saved.getLikesCount()));
     }
 
-    // Supprimer/Désactiver son propre commentaire (Soft Delete)
+    // Supprimer/Désactiver son propre commentaire (Soft Delete avec protection IDOR)
     @DeleteMapping("/{id}")
-    public ResponseEntity<?> deleteComment(@PathVariable Long id) {
+    public ResponseEntity<?> deleteComment(
+            @PathVariable Long id,
+            @RequestHeader(value = "X-Auth-User", required = false) String authUser,
+            @RequestHeader(value = "X-Auth-Role", required = false) String authRole) {
         Comment comment = commentRepository.findById(id).orElse(null);
         if (comment == null) {
             return ResponseEntity.status(HttpStatus.NOT_FOUND)
                     .body(Map.of("message", "Commentaire non trouvé"));
+        }
+
+        boolean isModerator = authRole != null && (authRole.equalsIgnoreCase("ADMIN")
+                || authRole.equalsIgnoreCase("SUPER_ADMIN")
+                || authRole.equalsIgnoreCase("EDITOR")
+                || authRole.equalsIgnoreCase("SUPERVISOR"));
+        boolean isOwner = authUser != null && comment.getUsername() != null
+                && comment.getUsername().equalsIgnoreCase(authUser);
+
+        if (!isModerator && !isOwner) {
+            return ResponseEntity.status(HttpStatus.FORBIDDEN)
+                    .body(Map.of("message", "Accès refusé : vous ne pouvez supprimer que vos propres commentaires."));
         }
 
         comment.setStatus(CommentStatus.DELETED);

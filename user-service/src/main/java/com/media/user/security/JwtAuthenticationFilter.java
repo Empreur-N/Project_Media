@@ -2,6 +2,7 @@ package com.media.user.security;
 
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
+import jakarta.servlet.http.Cookie;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
@@ -45,10 +46,25 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
         filterChain.doFilter(request, response);
     }
 
+    private static final String AUTH_COOKIE_NAME = "LC_AUTH_TOKEN";
+
     private String parseJwt(HttpServletRequest request) {
+        // 1. Lecture prioritaire depuis le cookie HttpOnly sécurisé
+        Cookie[] cookies = request.getCookies();
+        if (cookies != null) {
+            for (Cookie cookie : cookies) {
+                if (AUTH_COOKIE_NAME.equals(cookie.getName()) && StringUtils.hasText(cookie.getValue())) {
+                    return cookie.getValue().trim();
+                }
+            }
+        }
+        // 2. Fallback compatible Header Authorization Bearer
         String headerAuth = request.getHeader("Authorization");
         if (StringUtils.hasText(headerAuth) && headerAuth.startsWith("Bearer ")) {
-            return headerAuth.substring(7);
+            String candidate = headerAuth.substring(7).trim();
+            if (candidate.chars().filter(ch -> ch == '.').count() == 2) {
+                return candidate;
+            }
         }
         return null;
     }

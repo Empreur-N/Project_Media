@@ -1,5 +1,6 @@
 package com.media.user.model;
 
+import com.fasterxml.jackson.annotation.JsonIgnore;
 import jakarta.persistence.*;
 import lombok.AllArgsConstructor;
 import lombok.Builder;
@@ -35,6 +36,7 @@ public class User {
     @Builder.Default
     private Boolean emailVerified = true;
 
+    @JsonIgnore
     @Column(nullable = false)
     private String password;
 

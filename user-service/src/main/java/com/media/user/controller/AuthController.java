@@ -14,8 +14,11 @@ import com.media.user.security.JwtUtils;
 import com.media.user.service.OtpService;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.ResponseCookie;
 import org.springframework.http.ResponseEntity;
+import java.time.Duration;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.security.access.prepost.PreAuthorize;
@@ -46,6 +49,47 @@ public class AuthController {
         this.passwordEncoder = passwordEncoder;
         this.jwtUtils = jwtUtils;
         this.otpService = otpService;
+    }
+
+    private static final String AUTH_COOKIE_NAME = "LC_AUTH_TOKEN";
+
+    private ResponseCookie buildAuthCookie(String token, HttpServletRequest request) {
+        boolean isLocalHttp = request != null
+                && !"https".equalsIgnoreCase(request.getHeader("X-Forwarded-Proto"))
+                && !request.isSecure()
+                && ("localhost".equalsIgnoreCase(request.getServerName()) || "127.0.0.1".equals(request.getServerName()));
+        return ResponseCookie.from(AUTH_COOKIE_NAME, token)
+                .httpOnly(true)
+                .secure(!isLocalHttp)
+                .path("/")
+                .sameSite("Lax")
+                .maxAge(Duration.ofHours(24))
+                .build();
+    }
+
+    private ResponseCookie buildLogoutCookie(HttpServletRequest request) {
+        boolean isLocalHttp = request != null
+                && !"https".equalsIgnoreCase(request.getHeader("X-Forwarded-Proto"))
+                && !request.isSecure()
+                && ("localhost".equalsIgnoreCase(request.getServerName()) || "127.0.0.1".equals(request.getServerName()));
+        return ResponseCookie.from(AUTH_COOKIE_NAME, "")
+                .httpOnly(true)
+                .secure(!isLocalHttp)
+                .path("/")
+                .sameSite("Lax")
+                .maxAge(0)
+                .build();
+    }
+
+    private String sanitizePlainText(String input) {
+        if (input == null) return null;
+        return input.replaceAll("<[^>]*>", "").replaceAll("(?i)javascript:|vbscript:", "").trim();
+    }
+
+    private boolean isSafeMediaUrl(String url) {
+        if (url == null || url.isBlank()) return true;
+        String trimmed = url.trim().toLowerCase();
+        return trimmed.startsWith("https://") || trimmed.startsWith("http://") || trimmed.startsWith("/api/medias/");
     }
 
     private String extractIp(HttpServletRequest request) {
@@ -91,7 +135,7 @@ public class AuthController {
 
     // Étape 2 : Inscription autonome sécurisée avec validation du code OTP
     @PostMapping("/auth/register-with-otp")
-    public ResponseEntity<?> registerWithOtp(@Valid @RequestBody RegisterWithOtpRequest req) {
+    public ResponseEntity<?> registerWithOtp(@Valid @RequestBody RegisterWithOtpRequest req, HttpServletRequest request) {
         String email = req.email().trim().toLowerCase();
         String username = req.username().trim();
 
@@ -146,13 +190,15 @@ public class AuthController {
 
         if (isActive) {
             String token = jwtUtils.generateToken(user.getUsername(), user.getRole().name());
-            return ResponseEntity.status(HttpStatus.CREATED).body(Map.of(
-                    "message", "Inscription validée avec succès ! Bienvenue sur LIFE CHANNEL.",
-                    "active", true,
-                    "token", token,
-                    "username", user.getUsername(),
-                    "role", user.getRole().name()
-            ));
+            return ResponseEntity.status(HttpStatus.CREATED)
+                    .header(HttpHeaders.SET_COOKIE, buildAuthCookie(token, request).toString())
+                    .body(Map.of(
+                            "message", "Inscription validée avec succès ! Bienvenue sur LIFE CHANNEL.",
+                            "active", true,
+                            "token", token,
+                            "username", user.getUsername(),
+                            "role", user.getRole().name()
+                    ));
         } else {
             return ResponseEntity.status(HttpStatus.CREATED).body(Map.of(
                     "message", "Adresse e-mail vérifiée avec succès ! Votre demande d'accès Journaliste a été transmise à la rédaction en chef pour activation.",
@@ -163,7 +209,7 @@ public class AuthController {
     }
 
     @PostMapping("/auth/register")
-    public ResponseEntity<?> register(@Valid @RequestBody RegisterRequest registerRequest) {
+    public ResponseEntity<?> register(@Valid @RequestBody RegisterRequest registerRequest, HttpServletRequest request) {
         if (userRepository.existsByUsername(registerRequest.username())) {
             return ResponseEntity.status(HttpStatus.BAD_REQUEST)
                     .body(Map.of("message", "Nom d'utilisateur déjà pris"));
@@ -226,6 +272,7 @@ public class AuthController {
         if (active) {
             String token = jwtUtils.generateToken(user.getUsername(), user.getRole().name());
             return ResponseEntity.status(HttpStatus.CREATED)
+                    .header(HttpHeaders.SET_COOKIE, buildAuthCookie(token, request).toString())
                     .body(Map.of(
                             "message", "Compte créé et activé avec succès !",
                             "active", true,
@@ -298,15 +345,17 @@ public class AuthController {
 
         String token = jwtUtils.generateToken(user.getUsername(), user.getRole().name());
 
-        return ResponseEntity.ok(new AuthResponse(
-                token,
-                user.getUsername(),
-                user.getEmail(),
-                user.getRole().name(),
-                user.getFullName() != null ? user.getFullName() : user.getUsername(),
-                user.getPicture(),
-                savedSession.getId()
-        ));
+        return ResponseEntity.ok()
+                .header(HttpHeaders.SET_COOKIE, buildAuthCookie(token, request).toString())
+                .body(new AuthResponse(
+                        token,
+                        user.getUsername(),
+                        user.getEmail(),
+                        user.getRole().name(),
+                        user.getFullName() != null ? user.getFullName() : user.getUsername(),
+                        user.getPicture(),
+                        savedSession.getId()
+                ));
     }
 
     // Déconnexion avec traçabilité de l'horodatage de fin de session
@@ -335,12 +384,14 @@ public class AuthController {
                 userSessionLogRepository.save(s);
             });
         }
-        return ResponseEntity.ok(Map.of("message", "Déconnexion enregistrée avec succès."));
+        return ResponseEntity.ok()
+                .header(HttpHeaders.SET_COOKIE, buildLogoutCookie(request).toString())
+                .body(Map.of("message", "Déconnexion enregistrée avec succès."));
     }
 
     // Connexion / Inscription rapide pour les lecteurs (Google / Facebook style Opera News)
     @PostMapping("/auth/social-login")
-    public ResponseEntity<?> socialLogin(@RequestBody Map<String, String> payload) {
+    public ResponseEntity<?> socialLogin(@RequestBody Map<String, String> payload, HttpServletRequest request) {
         String provider = payload.getOrDefault("provider", "GOOGLE").toUpperCase();
         String email = payload.get("email");
         String fullName = payload.get("fullName");
@@ -388,14 +439,16 @@ public class AuthController {
 
         String token = jwtUtils.generateToken(user.getUsername(), user.getRole().name());
 
-        return ResponseEntity.ok(Map.of(
-                "token", token,
-                "username", user.getUsername(),
-                "fullName", user.getFullName() != null ? user.getFullName() : user.getUsername(),
-                "email", user.getEmail(),
-                "role", user.getRole().name(),
-                "provider", provider
-        ));
+        return ResponseEntity.ok()
+                .header(HttpHeaders.SET_COOKIE, buildAuthCookie(token, request).toString())
+                .body(Map.of(
+                        "token", token,
+                        "username", user.getUsername(),
+                        "fullName", user.getFullName() != null ? user.getFullName() : user.getUsername(),
+                        "email", user.getEmail(),
+                        "role", user.getRole().name(),
+                        "provider", provider
+                ));
     }
 
     @GetMapping("/users/me")
@@ -417,27 +470,31 @@ public class AuthController {
         ));
     }
 
-    // Mise à jour de la photo de profil et des informations de l'agent
+    // Mise à jour de la photo de profil et des informations de l'agent (Protection IDOR stricte)
     @PutMapping("/users/profile")
     public ResponseEntity<?> updateProfile(
             @RequestBody Map<String, String> payload,
             @AuthenticationPrincipal String authUsername) {
-        String targetUsername = authUsername;
-        if (targetUsername == null || targetUsername.isBlank()) {
-            targetUsername = payload.get("username");
+        if (authUsername == null || authUsername.isBlank()) {
+            return ResponseEntity.status(HttpStatus.UNAUTHORIZED).body(Map.of("message", "Authentification requise."));
         }
-        if (targetUsername == null || targetUsername.isBlank()) {
-            return ResponseEntity.status(HttpStatus.UNAUTHORIZED).body(Map.of("message", "Utilisateur non identifié."));
-        }
-        User user = userRepository.findByUsername(targetUsername).orElse(null);
+        User user = userRepository.findByUsername(authUsername).orElse(null);
         if (user == null) {
             return ResponseEntity.status(HttpStatus.NOT_FOUND).body(Map.of("message", "Utilisateur non trouvé."));
         }
         if (payload.containsKey("fullName") && payload.get("fullName") != null && !payload.get("fullName").isBlank()) {
-            user.setFullName(payload.get("fullName").trim());
+            String cleanName = sanitizePlainText(payload.get("fullName"));
+            if (!cleanName.isBlank()) {
+                user.setFullName(cleanName.length() > 120 ? cleanName.substring(0, 120) : cleanName);
+            }
         }
         if (payload.containsKey("picture") && payload.get("picture") != null) {
-            user.setPicture(payload.get("picture").trim());
+            String pic = payload.get("picture").trim();
+            if (!isSafeMediaUrl(pic)) {
+                return ResponseEntity.status(HttpStatus.BAD_REQUEST)
+                        .body(Map.of("message", "URL de photo de profil non autorisée."));
+            }
+            user.setPicture(pic);
         }
         userRepository.save(user);
         return ResponseEntity.ok(Map.of(
@@ -448,8 +505,9 @@ public class AuthController {
         ));
     }
 
-    // Journal d'audit et traçabilité des connexions/déconnexions des agents (Mobile & Desktop)
+    // Journal d'audit et traçabilité des connexions/déconnexions des agents (Admin / Direction uniquement)
     @GetMapping("/users/login-history")
+    @PreAuthorize("hasRole('ADMIN') or hasRole('SUPER_ADMIN') or hasRole('SUPERVISOR')")
     public ResponseEntity<List<UserSessionLog>> getLoginHistory() {
         return ResponseEntity.ok(userSessionLogRepository.findAllByOrderByLoginTimeDesc());
     }

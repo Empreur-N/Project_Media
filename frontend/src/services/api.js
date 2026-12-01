@@ -7,14 +7,16 @@ export const apiCall = async (endpoint, method = 'GET', body = null, token = nul
     'Content-Type': 'application/json',
   };
   
-  const effectiveToken = token || (typeof window !== 'undefined' ? localStorage.getItem('token') : null);
-  if (effectiveToken) {
-    headers['Authorization'] = `Bearer ${effectiveToken}`;
+  // Authentification prioritaire par cookie HttpOnly (credentials: 'include').
+  // Un en-tête Bearer n'est envoyé que si un jeton JWT explicite en mémoire est fourni (jamais via localStorage).
+  if (token && typeof token === 'string' && token.split('.').length === 3) {
+    headers['Authorization'] = `Bearer ${token}`;
   }
   
   const config = {
     method,
     headers,
+    credentials: 'include',
   };
   
   if (body) {
@@ -35,9 +37,12 @@ export const apiCall = async (endpoint, method = 'GET', body = null, token = nul
     }
     
     if (!response.ok) {
-      const fallbackMsg = (response.status === 401 || response.status === 403)
-        ? 'Identifiants ou privilèges incorrects. Vérifiez votre saisie.'
-        : `Erreur serveur (${response.status})`;
+      let fallbackMsg = `Erreur serveur (${response.status})`;
+      if (response.status === 401 || response.status === 403) {
+        fallbackMsg = 'Identifiants ou privilèges incorrects. Vérifiez votre saisie.';
+      } else if (response.status === 429) {
+        fallbackMsg = 'Trop de tentatives effectuées. Veuillez patienter avant de réessayer.';
+      }
       throw new Error(data.message || fallbackMsg);
     }
     
@@ -138,15 +143,15 @@ export const uploadMedia = async (file, articleId = null, token = null) => {
   }
 
   const headers = {};
-  const effectiveToken = token || (typeof window !== 'undefined' ? localStorage.getItem('token') : null);
-  if (effectiveToken) {
-    headers['Authorization'] = `Bearer ${effectiveToken}`;
+  if (token && typeof token === 'string' && token.split('.').length === 3) {
+    headers['Authorization'] = `Bearer ${token}`;
   }
 
   try {
     const response = await fetch(`${API_URL}/medias/upload`, {
       method: 'POST',
       headers,
+      credentials: 'include',
       body: formData,
     });
     let data = {};

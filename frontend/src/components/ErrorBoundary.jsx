@@ -50,7 +50,7 @@ class ErrorBoundary extends React.Component {
               Le chargement de cette page a rencontré un problème. Vous pouvez actualiser la page ou retourner à l'accueil du portail.
             </p>
 
-            {this.state.error && (
+            {import.meta.env.DEV && this.state.error && (
               <details style={{
                 marginBottom: '24px',
                 textAlign: 'left',

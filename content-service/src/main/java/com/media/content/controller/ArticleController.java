@@ -5,6 +5,7 @@ import com.media.content.model.ArticleStatus;
 import com.media.content.model.AuditLog;
 import com.media.content.repository.ArticleRepository;
 import com.media.content.repository.AuditLogRepository;
+import com.media.content.security.InputSanitizer;
 import com.media.content.service.ArticleService;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
@@ -63,16 +64,53 @@ public class ArticleController {
         return ResponseEntity.ok(article);
     }
 
-    // Récupérer les articles d'un auteur particulier
+    private boolean isElevatedEditorialRole(String role) {
+        if (role == null) return false;
+        String r = role.toUpperCase();
+        return r.equals("EDITOR") || r.equals("ADMIN") || r.equals("SUPER_ADMIN") || r.equals("SUPERVISOR");
+    }
+
+    private boolean canModifyArticle(Article article, String authUser, String authRole) {
+        if (isElevatedEditorialRole(authRole)) return true;
+        if (authUser == null || authUser.isBlank()) return false;
+        return article.getAuthorUsername() != null && article.getAuthorUsername().equalsIgnoreCase(authUser);
+    }
+
+    private void sanitizeArticleFields(Article article) {
+        if (article.getTitle() != null) article.setTitle(InputSanitizer.sanitizePlainText(article.getTitle()));
+        if (article.getSummary() != null) article.setSummary(InputSanitizer.sanitizeArticleBody(article.getSummary()));
+        if (article.getContent() != null) article.setContent(InputSanitizer.sanitizeArticleBody(article.getContent()));
+        if (article.getCategory() != null) article.setCategory(InputSanitizer.sanitizePlainText(article.getCategory()));
+        if (article.getRegion() != null) article.setRegion(InputSanitizer.sanitizePlainText(article.getRegion()));
+        if (article.getTags() != null) article.setTags(InputSanitizer.sanitizePlainText(article.getTags()));
+        if (article.getMainImageUrl() != null) article.setMainImageUrl(InputSanitizer.sanitizeMediaUrl(article.getMainImageUrl()));
+    }
+
+    // Récupérer les articles d'un auteur particulier (Protection IDOR)
     @GetMapping("/articles/author/{username}")
-    public ResponseEntity<List<Article>> getArticlesByAuthor(@PathVariable String username) {
+    public ResponseEntity<?> getArticlesByAuthor(
+            @PathVariable String username,
+            @RequestHeader(value = "X-Auth-User", required = false) String authUser,
+            @RequestHeader(value = "X-Auth-Role", required = false) String authRole) {
+        if (authUser != null && !isElevatedEditorialRole(authRole) && !username.equalsIgnoreCase(authUser)) {
+            return ResponseEntity.status(HttpStatus.FORBIDDEN)
+                    .body(Map.of("message", "Accès refusé : vous ne pouvez consulter que vos propres articles."));
+        }
         return ResponseEntity.ok(articleRepository.findByAuthorUsernameOrderByCreatedAtDesc(username));
     }
 
     // Créer un nouvel article (Support de publication immédiate en ligne ou brouillon)
     @PostMapping("/articles")
     @CacheEvict(value = "articles", allEntries = true)
-    public ResponseEntity<?> createArticle(@Valid @RequestBody Article article, HttpServletRequest request) {
+    public ResponseEntity<?> createArticle(
+            @Valid @RequestBody Article article,
+            @RequestHeader(value = "X-Auth-User", required = false) String authUser,
+            @RequestHeader(value = "X-Auth-Role", required = false) String authRole,
+            HttpServletRequest request) {
+        sanitizeArticleFields(article);
+        if (authUser != null && !authUser.isBlank() && !isElevatedEditorialRole(authRole)) {
+            article.setAuthorUsername(authUser);
+        }
         boolean isDirectPublish = article.getStatus() == ArticleStatus.PUBLISHED;
         if (isDirectPublish) {
             article.setStatus(ArticleStatus.PUBLISHED);
@@ -93,14 +131,22 @@ public class ArticleController {
         return ResponseEntity.status(HttpStatus.CREATED).body(saved);
     }
 
-    // Publication immédiate d'un article par le journaliste / rédacteur
+    // Publication immédiate d'un article par le journaliste / rédacteur (Protection IDOR)
     @PostMapping("/articles/{id}/publish")
     @CacheEvict(value = "articles", allEntries = true)
-    public ResponseEntity<?> publishArticleDirectly(@PathVariable Long id, HttpServletRequest request) {
+    public ResponseEntity<?> publishArticleDirectly(
+            @PathVariable Long id,
+            @RequestHeader(value = "X-Auth-User", required = false) String authUser,
+            @RequestHeader(value = "X-Auth-Role", required = false) String authRole,
+            HttpServletRequest request) {
         Article article = articleRepository.findById(id).orElse(null);
         if (article == null) {
             return ResponseEntity.status(HttpStatus.NOT_FOUND)
                     .body(Map.of("message", "Article non trouvé"));
+        }
+        if (authUser != null && !canModifyArticle(article, authUser, authRole)) {
+            return ResponseEntity.status(HttpStatus.FORBIDDEN)
+                    .body(Map.of("message", "Accès refusé : vous ne pouvez publier que vos propres articles."));
         }
 
         ArticleStatus prevStatus = article.getStatus();
@@ -115,19 +161,26 @@ public class ArticleController {
         return ResponseEntity.ok(saved);
     }
 
-    // Modifier un article (Permet de modifier brouillon, article soumis ou article déjà publié pour mise à jour/photo)
+    // Modifier un article (Protection IDOR & XSS)
     @PutMapping("/articles/{id}")
     @CacheEvict(value = "articles", allEntries = true)
     public ResponseEntity<?> updateArticle(
             @PathVariable Long id, 
             @Valid @RequestBody Article updatedArticle, 
+            @RequestHeader(value = "X-Auth-User", required = false) String authUser,
+            @RequestHeader(value = "X-Auth-Role", required = false) String authRole,
             HttpServletRequest request) {
         Article existing = articleRepository.findById(id).orElse(null);
         if (existing == null) {
             return ResponseEntity.status(HttpStatus.NOT_FOUND)
                     .body(Map.of("message", "Article non trouvé"));
         }
+        if (authUser != null && !canModifyArticle(existing, authUser, authRole)) {
+            return ResponseEntity.status(HttpStatus.FORBIDDEN)
+                    .body(Map.of("message", "Accès refusé : vous ne pouvez modifier que vos propres articles."));
+        }
 
+        sanitizeArticleFields(updatedArticle);
         String previousTextSnapshot = "Titre: " + existing.getTitle() + "\nRésumé: " + existing.getSummary() + "\nContenu: " + existing.getContent();
 
         existing.setTitle(updatedArticle.getTitle());
@@ -161,11 +214,19 @@ public class ArticleController {
     // Soumettre un article pour relecture (DRAFT/REVISION_REQUIRED ➔ SUBMITTED)
     @PostMapping("/articles/{id}/submit")
     @CacheEvict(value = "articles", allEntries = true)
-    public ResponseEntity<?> submitArticle(@PathVariable Long id, HttpServletRequest request) {
+    public ResponseEntity<?> submitArticle(
+            @PathVariable Long id,
+            @RequestHeader(value = "X-Auth-User", required = false) String authUser,
+            @RequestHeader(value = "X-Auth-Role", required = false) String authRole,
+            HttpServletRequest request) {
         Article article = articleRepository.findById(id).orElse(null);
         if (article == null) {
             return ResponseEntity.status(HttpStatus.NOT_FOUND)
                     .body(Map.of("message", "Article non trouvé"));
+        }
+        if (authUser != null && !canModifyArticle(article, authUser, authRole)) {
+            return ResponseEntity.status(HttpStatus.FORBIDDEN)
+                    .body(Map.of("message", "Accès refusé : vous ne pouvez soumettre que vos propres articles."));
         }
 
         if (article.getStatus() != ArticleStatus.DRAFT && article.getStatus() != ArticleStatus.REVISION_REQUIRED) {
