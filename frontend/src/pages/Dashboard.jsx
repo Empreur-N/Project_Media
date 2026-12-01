@@ -38,8 +38,7 @@ const Dashboard = () => {
         method: 'POST',
         credentials: 'include',
         headers: {
-          'Content-Type': 'application/json',
-          'X-Social-Sync-Key': 'lifechannel_social_sync_secret_2026'
+          'Content-Type': 'application/json'
         }
       });
       const data = await res.json();

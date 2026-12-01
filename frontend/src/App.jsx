@@ -100,7 +100,7 @@ const AppLayout = () => {
             <Route 
               path="/admin" 
               element={
-                <ProtectedRoute>
+                <ProtectedRoute allowedRoles={['JOURNALIST', 'EDITOR', 'ADMIN', 'SUPER_ADMIN', 'SUPERVISOR']}>
                   <Dashboard />
                 </ProtectedRoute>
               } 
@@ -108,7 +108,7 @@ const AppLayout = () => {
             <Route 
               path="/admin/journalist" 
               element={
-                <ProtectedRoute allowedRoles={['JOURNALIST', 'ADMIN', 'SUPER_ADMIN']}>
+                <ProtectedRoute allowedRoles={['JOURNALIST', 'EDITOR', 'ADMIN', 'SUPER_ADMIN', 'SUPERVISOR']}>
                   <JournalistSpace />
                 </ProtectedRoute>
               } 

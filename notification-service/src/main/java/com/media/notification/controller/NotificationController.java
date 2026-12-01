@@ -37,21 +37,44 @@ public class NotificationController {
         return emitter;
     }
 
-    // Récupérer le flux de notifications d'un utilisateur
+    private String sanitizeText(String input) {
+        if (input == null) return null;
+        return input.replaceAll("(?is)<\\s*script[^>]*>.*?<\\s*/\\s*script\\s*>", "")
+                .replaceAll("<[^>]*>", "")
+                .replaceAll("(?i)javascript:|vbscript:", "")
+                .trim();
+    }
+
+    // Récupérer le flux de notifications d'un utilisateur (Protection IDOR stricte)
     @GetMapping
-    public ResponseEntity<List<Notification>> getNotifications(@RequestParam String username) {
+    public ResponseEntity<List<Notification>> getNotifications(
+            @RequestParam(required = false) String username,
+            @RequestHeader(value = "X-Auth-User", required = false) String authUser) {
+        String targetUser = (authUser != null && !authUser.isBlank()) ? authUser : username;
+        if (targetUser == null || targetUser.isBlank()) {
+            return ResponseEntity.status(HttpStatus.UNAUTHORIZED).build();
+        }
         List<Notification> notifications = notificationRepository
-                .findByRecipientUsernameOrRecipientUsernameIsNullOrderByCreatedAtDesc(username);
+                .findByRecipientUsernameOrRecipientUsernameIsNullOrderByCreatedAtDesc(targetUser);
         return ResponseEntity.ok(notifications);
     }
 
-    // Marquer une notification comme lue
+    // Marquer une notification comme lue (Protection IDOR)
     @PutMapping("/{id}/read")
-    public ResponseEntity<?> markAsRead(@PathVariable Long id) {
+    public ResponseEntity<?> markAsRead(
+            @PathVariable Long id,
+            @RequestHeader(value = "X-Auth-User", required = false) String authUser,
+            @RequestHeader(value = "X-Auth-Role", required = false) String authRole) {
         Notification notification = notificationRepository.findById(id).orElse(null);
         if (notification == null) {
             return ResponseEntity.status(HttpStatus.NOT_FOUND)
                     .body(Map.of("message", "Notification introuvable"));
+        }
+        boolean isAdmin = authRole != null && (authRole.equalsIgnoreCase("ADMIN") || authRole.equalsIgnoreCase("SUPER_ADMIN"));
+        if (notification.getRecipientUsername() != null && authUser != null
+                && !notification.getRecipientUsername().equalsIgnoreCase(authUser) && !isAdmin) {
+            return ResponseEntity.status(HttpStatus.FORBIDDEN)
+                    .body(Map.of("message", "Accès refusé à cette notification."));
         }
 
         notification.setRead(true);
@@ -62,18 +85,18 @@ public class NotificationController {
     // Publication d'une "Alerte Info" (Breaking News) diffusée en direct à tous les connectés sans F5
     @PostMapping("/breaking")
     public ResponseEntity<?> publishBreakingNews(@RequestBody Map<String, String> payload) {
-        String title = payload.get("title");
-        String message = payload.get("message");
-        String articleId = payload.get("articleId");
+        String title = sanitizeText(payload.get("title"));
+        String message = sanitizeText(payload.get("message"));
+        String articleId = sanitizeText(payload.get("articleId"));
 
-        if (title == null || message == null) {
+        if (title == null || title.isBlank() || message == null || message.isBlank()) {
             return ResponseEntity.status(HttpStatus.BAD_REQUEST)
                     .body(Map.of("message", "Le titre et le message de l'alerte sont requis"));
         }
 
         // 1. Enregistrement en base
         Notification notification = Notification.builder()
-                .title("🔴 ALERTE INFO : " + title)
+                .title("ALERTE INFO : " + title)
                 .message(message)
                 .recipientUsername(null) // Diffusion globale
                 .isRead(false)

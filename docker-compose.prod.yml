@@ -12,7 +12,7 @@ services:
       POSTGRES_PASSWORD: ${DB_PASSWORD:-postgres}
       POSTGRES_DB: postgres
     ports:
-      - "${POSTGRES_PORT:-5432}:5432"
+      - "127.0.0.1:${POSTGRES_PORT:-5432}:5432"
     volumes:
       - pgdata:/var/lib/postgresql/data
       - ./init-db.sh:/docker-entrypoint-initdb.d/init-db.sh:ro
@@ -24,7 +24,7 @@ services:
     image: mongo:6.0
     container_name: mongodb-media
     ports:
-      - "${MONGO_PORT:-27017}:27017"
+      - "127.0.0.1:${MONGO_PORT:-27017}:27017"
     volumes:
       - mongodata:/data/db
     restart: always
@@ -35,8 +35,8 @@ services:
     image: rabbitmq:3-management
     container_name: rabbitmq-media
     ports:
-      - "${RABBITMQ_PORT:-5672}:5672"
-      - "${RABBITMQ_MGMT_PORT:-15672}:15672"
+      - "127.0.0.1:${RABBITMQ_PORT:-5672}:5672"
+      - "127.0.0.1:${RABBITMQ_MGMT_PORT:-15672}:15672"
     volumes:
       - rabbitdata:/var/lib/rabbitmq
     restart: always
@@ -47,7 +47,7 @@ services:
     image: redis:7-alpine
     container_name: redis-media
     ports:
-      - "${REDIS_PORT:-6379}:6379"
+      - "127.0.0.1:${REDIS_PORT:-6379}:6379"
     volumes:
       - redisdata:/data
     restart: always
@@ -63,7 +63,7 @@ services:
       dockerfile: Dockerfile
     container_name: discovery-server
     ports:
-      - "8761:8761"
+      - "127.0.0.1:8761:8761"
     environment:
       SERVER_PORT: 8761
       EUREKA_INSTANCE_HOSTNAME: discovery-server
@@ -80,7 +80,7 @@ services:
       dockerfile: Dockerfile
     container_name: api-gateway
     ports:
-      - "8080:8080"
+      - "127.0.0.1:8080:8080"
     environment:
       SERVER_PORT: 8080
       EUREKA_URI: http://discovery-server:8761/eureka/

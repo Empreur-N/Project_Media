@@ -4,11 +4,14 @@ import com.media.ad.model.AdBanner;
 import com.media.ad.model.AdPayment;
 import com.media.ad.repository.AdBannerRepository;
 import com.media.ad.repository.AdPaymentRepository;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.cache.annotation.CacheEvict;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
 import java.time.LocalDateTime;
 import java.time.ZoneOffset;
 import java.util.List;
@@ -21,10 +24,15 @@ public class PaymentController {
 
     private final AdPaymentRepository adPaymentRepository;
     private final AdBannerRepository adBannerRepository;
+    private final String webhookSecret;
 
-    public PaymentController(AdPaymentRepository adPaymentRepository, AdBannerRepository adBannerRepository) {
+    public PaymentController(
+            AdPaymentRepository adPaymentRepository,
+            AdBannerRepository adBannerRepository,
+            @Value("${payment.webhook.secret:}") String webhookSecret) {
         this.adPaymentRepository = adPaymentRepository;
         this.adBannerRepository = adBannerRepository;
+        this.webhookSecret = webhookSecret;
     }
 
     // Initier un paiement Mobile Money (M-Pesa, Airtel Money, Orange Money) - Règle 3
@@ -105,10 +113,22 @@ public class PaymentController {
         ));
     }
 
-    // Webhook Passerelle Mobile Money (M-Pesa, Airtel Money, Orange Money) - Article 48
+    // Webhook Passerelle Mobile Money (M-Pesa, Airtel Money, Orange Money) - Vérification de signature obligatoire
     @PostMapping("/webhook")
     @CacheEvict(value = "ads_active", allEntries = true)
-    public ResponseEntity<?> handlePaymentWebhook(@RequestBody Map<String, Object> webhookPayload) {
+    public ResponseEntity<?> handlePaymentWebhook(
+            @RequestHeader(value = "X-Webhook-Secret", required = false) String providedSecret,
+            @RequestBody Map<String, Object> webhookPayload) {
+        if (webhookSecret == null || webhookSecret.isBlank()) {
+            return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE)
+                    .body(Map.of("message", "Webhook de paiement non configuré côté serveur."));
+        }
+        if (providedSecret == null || !MessageDigest.isEqual(
+                webhookSecret.trim().getBytes(StandardCharsets.UTF_8),
+                providedSecret.trim().getBytes(StandardCharsets.UTF_8))) {
+            return ResponseEntity.status(HttpStatus.UNAUTHORIZED)
+                    .body(Map.of("message", "Signature webhook invalide ou absente."));
+        }
         String reference = (String) webhookPayload.get("transactionReference");
         String status = (String) webhookPayload.get("status");
 

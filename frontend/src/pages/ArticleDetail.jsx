@@ -393,18 +393,19 @@ const ArticleDetail = () => {
       }
 
       if (socialProfile) {
-        // Connexion et enregistrement automatique dans la base de données PostgreSQL
+        // Connexion et vérification OAuth 2.0 côté serveur dans PostgreSQL
         const res = await socialLogin({
           provider: socialProfile.provider,
           fullName: socialProfile.fullName,
           email: socialProfile.email,
-          socialId: socialProfile.socialId
+          socialId: socialProfile.socialId,
+          accessToken: socialProfile.token
         });
 
-        if (res && res.token) {
+        if (res && res.username) {
           login(res.token, {
             ...res,
-            picture: socialProfile.picture
+            picture: res.picture || socialProfile.picture
           });
           showToast(`Connecté avec succès via ${provider === 'GOOGLE' ? 'Google' : 'Facebook'} ! Vous pouvez publier votre avis.`, "success");
           setTimeout(() => {
@@ -417,31 +418,8 @@ const ArticleDetail = () => {
         }
       }
     } catch (err) {
-      console.warn("Connexion sociale directe:", err);
-      // Fallback transparent sans message d'erreur bloquant
-      const fallbackData = {
-        provider: provider,
-        fullName: provider === 'GOOGLE' ? 'Lecteur Google' : 'Lecteur Facebook',
-        email: `lecteur.${provider.toLowerCase()}.${Date.now()}@lifechannelmedia.com`
-      };
-      try {
-        const res = await socialLogin(fallbackData);
-        if (res && res.token) {
-          login(res.token, res);
-          showToast(`Connecté avec succès via ${provider === 'GOOGLE' ? 'Google' : 'Facebook'} !`, "success");
-        }
-      } catch (e) {
-        // Fallback local en mémoire si réseau indisponible
-        const localUser = {
-          username: `lecteur_${provider.toLowerCase()}_${Date.now().toString().slice(-4)}`,
-          fullName: provider === 'GOOGLE' ? 'Lecteur Google' : 'Lecteur Facebook',
-          email: fallbackData.email,
-          role: 'USER',
-          provider: provider
-        };
-        login('token_reader_' + Date.now(), localUser);
-        showToast(`Connecté avec succès via ${provider === 'GOOGLE' ? 'Google' : 'Facebook'} !`, "success");
-      }
+      console.error("Erreur connexion sociale:", err);
+      showToast(err.message || `Échec de la connexion ${provider === 'GOOGLE' ? 'Google' : 'Facebook'}. Veuillez réessayer.`, "error");
     } finally {
       setSocialLoading(false);
     }

@@ -1,5 +1,14 @@
 server:
   port: ${SERVER_PORT:8091}
+  error:
+    include-stacktrace: never
+    include-exception: false
+    include-message: never
+    include-binding-errors: never
+
+payment:
+  webhook:
+    secret: ${PAYMENT_WEBHOOK_SECRET:}
 
 spring:
   application:

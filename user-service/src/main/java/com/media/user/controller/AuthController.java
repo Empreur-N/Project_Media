@@ -18,6 +18,7 @@ import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseCookie;
 import org.springframework.http.ResponseEntity;
+import org.springframework.web.client.RestClient;
 import java.time.Duration;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.security.crypto.password.PasswordEncoder;
@@ -37,6 +38,7 @@ public class AuthController {
     private final PasswordEncoder passwordEncoder;
     private final JwtUtils jwtUtils;
     private final OtpService otpService;
+    private final RestClient restClient = RestClient.create();
 
     public AuthController(
             UserRepository userRepository, 
@@ -388,24 +390,74 @@ public class AuthController {
                 .body(Map.of("message", "Déconnexion enregistrée avec succès."));
     }
 
-    // Connexion / Inscription rapide pour les lecteurs (Google / Facebook style Opera News)
+    // Connexion / Inscription rapide pour les lecteurs (Vérification OAuth 2.0 serveur Google / Facebook stricte)
     @PostMapping("/auth/social-login")
     public ResponseEntity<?> socialLogin(@RequestBody Map<String, String> payload, HttpServletRequest request) {
-        String provider = payload.getOrDefault("provider", "GOOGLE").toUpperCase();
-        String email = payload.get("email");
-        String fullName = payload.get("fullName");
-
-        if (email == null || email.isBlank()) {
-            return ResponseEntity.badRequest().body(Map.of("message", "Adresse e-mail requise pour la connexion sociale."));
+        String provider = payload.getOrDefault("provider", "GOOGLE").trim().toUpperCase();
+        String accessToken = payload.get("accessToken");
+        if (accessToken == null || accessToken.isBlank()) {
+            accessToken = payload.get("token");
         }
 
-        email = email.trim().toLowerCase();
-        User user = userRepository.findByEmailIgnoreCase(email).orElse(null);
+        if (accessToken == null || accessToken.isBlank()) {
+            return ResponseEntity.status(HttpStatus.UNAUTHORIZED)
+                    .body(Map.of("message", "Jeton OAuth requis et vérifié auprès du fournisseur (Google ou Facebook)."));
+        }
+
+        String verifiedEmail = null;
+        String verifiedName = null;
+        String verifiedPicture = null;
+
+        try {
+            if ("GOOGLE".equals(provider)) {
+                @SuppressWarnings("unchecked")
+                Map<String, Object> googleProfile = restClient.get()
+                        .uri("https://www.googleapis.com/oauth2/v3/userinfo")
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + accessToken.trim())
+                        .retrieve()
+                        .body(Map.class);
+                if (googleProfile == null || googleProfile.get("email") == null) {
+                    return ResponseEntity.status(HttpStatus.UNAUTHORIZED)
+                            .body(Map.of("message", "Jeton Google invalide ou expiré."));
+                }
+                Object emailVerifiedFlag = googleProfile.get("email_verified");
+                if (emailVerifiedFlag instanceof Boolean && !((Boolean) emailVerifiedFlag)) {
+                    return ResponseEntity.status(HttpStatus.UNAUTHORIZED)
+                            .body(Map.of("message", "Votre adresse e-mail Google doit être vérifiée."));
+                }
+                verifiedEmail = googleProfile.get("email").toString().trim().toLowerCase();
+                verifiedName = googleProfile.get("name") != null ? sanitizePlainText(googleProfile.get("name").toString()) : null;
+                verifiedPicture = googleProfile.get("picture") != null ? googleProfile.get("picture").toString().trim() : null;
+            } else if ("FACEBOOK".equals(provider)) {
+                @SuppressWarnings("unchecked")
+                Map<String, Object> fbProfile = restClient.get()
+                        .uri("https://graph.facebook.com/me?fields=id,name,email,picture&access_token={token}", accessToken.trim())
+                        .retrieve()
+                        .body(Map.class);
+                if (fbProfile == null || fbProfile.get("id") == null) {
+                    return ResponseEntity.status(HttpStatus.UNAUTHORIZED)
+                            .body(Map.of("message", "Jeton Facebook invalide ou expiré."));
+                }
+                String fbId = fbProfile.get("id").toString().trim();
+                verifiedEmail = fbProfile.get("email") != null && !fbProfile.get("email").toString().isBlank()
+                        ? fbProfile.get("email").toString().trim().toLowerCase()
+                        : ("fb_" + fbId + "@facebook.lifechannelmedia.com");
+                verifiedName = fbProfile.get("name") != null ? sanitizePlainText(fbProfile.get("name").toString()) : "Lecteur Facebook";
+            } else {
+                return ResponseEntity.status(HttpStatus.BAD_REQUEST)
+                        .body(Map.of("message", "Fournisseur OAuth non pris en charge."));
+            }
+        } catch (Exception ex) {
+            return ResponseEntity.status(HttpStatus.UNAUTHORIZED)
+                    .body(Map.of("message", "Échec de la vérification du jeton " + provider + ". Veuillez réessayer."));
+        }
+
+        User user = userRepository.findByEmailIgnoreCase(verifiedEmail).orElse(null);
 
         if (user == null) {
-            String baseUsername = (fullName != null && !fullName.isBlank())
-                    ? fullName.toLowerCase().replaceAll("[^a-z0-9]", "_")
-                    : email.split("@")[0].replaceAll("[^a-z0-9]", "_");
+            String baseUsername = (verifiedName != null && !verifiedName.isBlank())
+                    ? verifiedName.toLowerCase().replaceAll("[^a-z0-9]", "_")
+                    : verifiedEmail.split("@")[0].replaceAll("[^a-z0-9]", "_");
 
             if (baseUsername.isBlank()) {
                 baseUsername = "lecteur_" + UUID.randomUUID().toString().substring(0, 6);
@@ -420,8 +472,9 @@ public class AuthController {
 
             user = User.builder()
                     .username(candidateUsername)
-                    .fullName(fullName != null && !fullName.isBlank() ? fullName.trim() : candidateUsername)
-                    .email(email)
+                    .fullName(verifiedName != null && !verifiedName.isBlank() ? verifiedName : candidateUsername)
+                    .email(verifiedEmail)
+                    .picture(isSafeMediaUrl(verifiedPicture) ? verifiedPicture : null)
                     .password(passwordEncoder.encode(UUID.randomUUID().toString()))
                     .role(Role.USER)
                     .active(true)
@@ -429,6 +482,12 @@ public class AuthController {
                     .build();
 
             userRepository.save(user);
+        }
+
+        // Protection anti-élévation : les comptes direction/admin doivent se connecter par identifiant + mot de passe BCrypt
+        if (user.getRole() == Role.ADMIN || user.getRole() == Role.SUPER_ADMIN || user.getRole() == Role.SUPERVISOR) {
+            return ResponseEntity.status(HttpStatus.FORBIDDEN)
+                    .body(Map.of("message", "Les comptes de direction et d'administration doivent utiliser la connexion classique par mot de passe."));
         }
 
         if (!user.isActive()) {
@@ -446,6 +505,7 @@ public class AuthController {
                         "fullName", user.getFullName() != null ? user.getFullName() : user.getUsername(),
                         "email", user.getEmail(),
                         "role", user.getRole().name(),
+                        "picture", user.getPicture() != null ? user.getPicture() : "",
                         "provider", provider
                 ));
     }

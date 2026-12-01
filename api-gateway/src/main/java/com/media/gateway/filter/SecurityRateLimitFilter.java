@@ -202,7 +202,7 @@ public class SecurityRateLimitFilter implements GlobalFilter, Ordered {
 
         // Notification & Internal Messaging service
         if (path.startsWith("/api/notifications")) {
-            if (path.startsWith("/api/notifications/internal")) {
+            if (path.startsWith("/api/notifications/messages") || path.startsWith("/api/notifications/internal")) {
                 if (isPut && path.endsWith("/resolve")) {
                     return AccessRequirement.roles(EDITOR_ROLES);
                 }
@@ -211,11 +211,11 @@ public class SecurityRateLimitFilter implements GlobalFilter, Ordered {
             if (isPost && (path.equals("/api/notifications/breaking") || path.equals("/api/notifications/broadcast"))) {
                 return AccessRequirement.roles(EDITOR_ROLES);
             }
-            if (isPut) {
-                return AccessRequirement.AUTHENTICATED;
+            if (isGet && path.equals("/api/notifications/stream")) {
+                return AccessRequirement.PUBLIC;
             }
-            // GET /stream and GET /notifications
-            return AccessRequirement.PUBLIC;
+            // GET /api/notifications et PUT /api/notifications/{id}/read nécessitent une authentification
+            return AccessRequirement.AUTHENTICATED;
         }
 
         // Advertisement & Payments service
@@ -226,9 +226,10 @@ public class SecurityRateLimitFilter implements GlobalFilter, Ordered {
             if (isPost && (path.matches("^/api/ads/[^/]+/click$") || path.equals("/api/ads/payments/webhook"))) {
                 return AccessRequirement.PUBLIC;
             }
-            if (path.startsWith("/api/ads/payments") && isPost) {
+            if (isPost && path.equals("/api/ads/payments/initiate")) {
                 return AccessRequirement.AUTHENTICATED;
             }
+            // GET /api/ads, POST /api/ads, GET /api/ads/payments, POST /api/ads/payments/{id}/confirm -> Admin uniquement
             return AccessRequirement.roles(ADMIN_ROLES);
         }
 

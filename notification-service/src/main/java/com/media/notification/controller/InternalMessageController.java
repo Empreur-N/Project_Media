@@ -40,17 +40,28 @@ public class InternalMessageController {
         return ResponseEntity.ok(internalMessageRepository.findAllByOrderByCreatedAtDesc());
     }
 
+    private String sanitizeText(String input) {
+        if (input == null) return null;
+        return input.replaceAll("(?is)<\\s*script[^>]*>.*?<\\s*/\\s*script\\s*>", "")
+                .replaceAll("<[^>]*>", "")
+                .replaceAll("(?i)javascript:|vbscript:", "")
+                .trim();
+    }
+
     // Envoyer un nouveau message interne ou signalement support
     @PostMapping
-    public ResponseEntity<?> createMessage(@RequestBody Map<String, String> payload) {
-        String sender = payload.get("senderUsername");
-        String role = payload.get("senderRole");
-        String recipient = payload.get("recipientUsername");
-        String subject = payload.get("subject");
-        String content = payload.get("content");
-        String category = payload.getOrDefault("category", "TECH_SUPPORT");
+    public ResponseEntity<?> createMessage(
+            @RequestBody Map<String, String> payload,
+            @RequestHeader(value = "X-Auth-User", required = false) String authUser,
+            @RequestHeader(value = "X-Auth-Role", required = false) String authRole) {
+        String sender = (authUser != null && !authUser.isBlank()) ? authUser : payload.get("senderUsername");
+        String role = (authRole != null && !authRole.isBlank()) ? authRole : payload.get("senderRole");
+        String recipient = sanitizeText(payload.get("recipientUsername"));
+        String subject = sanitizeText(payload.get("subject"));
+        String content = sanitizeText(payload.get("content"));
+        String category = sanitizeText(payload.getOrDefault("category", "TECH_SUPPORT"));
 
-        if (sender == null || subject == null || content == null) {
+        if (sender == null || sender.isBlank() || subject == null || subject.isBlank() || content == null || content.isBlank()) {
             return ResponseEntity.status(HttpStatus.BAD_REQUEST)
                     .body(Map.of("message", "Expéditeur, sujet et contenu requis"));
         }
@@ -106,16 +117,20 @@ public class InternalMessageController {
 
     // Répondre directement à un message / donner des instructions à un agent
     @PostMapping("/{id}/replies")
-    public ResponseEntity<?> addReply(@PathVariable Long id, @RequestBody Map<String, Object> payload) {
+    public ResponseEntity<?> addReply(
+            @PathVariable Long id,
+            @RequestBody Map<String, Object> payload,
+            @RequestHeader(value = "X-Auth-User", required = false) String authUser,
+            @RequestHeader(value = "X-Auth-Role", required = false) String authRole) {
         InternalMessage msg = internalMessageRepository.findById(id).orElse(null);
         if (msg == null) {
             return ResponseEntity.status(HttpStatus.NOT_FOUND)
                     .body(Map.of("message", "Message non trouvé"));
         }
 
-        String sender = (String) payload.get("senderUsername");
-        String role = (String) payload.get("senderRole");
-        String content = (String) payload.get("content");
+        String sender = (authUser != null && !authUser.isBlank()) ? authUser : (String) payload.get("senderUsername");
+        String role = (authRole != null && !authRole.isBlank()) ? authRole : (String) payload.get("senderRole");
+        String content = sanitizeText((String) payload.get("content"));
         
         Object markResolvedObj = payload.get("markResolved");
         boolean markResolved = false;

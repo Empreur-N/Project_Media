@@ -148,7 +148,8 @@ const Login = () => {
           provider: socialProfile.provider,
           fullName: socialProfile.fullName,
           email: socialProfile.email,
-          socialId: socialProfile.socialId
+          socialId: socialProfile.socialId,
+          accessToken: socialProfile.token
         });
 
         if (res && res.token) {

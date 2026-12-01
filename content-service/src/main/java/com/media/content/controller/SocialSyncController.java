@@ -22,16 +22,27 @@ public class SocialSyncController {
     }
 
     private boolean isAuthorized(String headerKey, String queryKey, HttpServletRequest request) {
+        // 1. Identité vérifiée et propagée par l'API Gateway (cookie HttpOnly / JWT)
+        String authRole = request.getHeader("X-Auth-Role");
+        if (authRole != null) {
+            String r = authRole.trim().toUpperCase();
+            if (r.equals("EDITOR") || r.equals("ADMIN") || r.equals("SUPER_ADMIN") || r.equals("SUPERVISOR")) {
+                return true;
+            }
+        }
+        // 2. Clé webhook dédiée pour les automatisations externes (comparaison en temps constant)
         String expected = socialSyncService.getSyncSecret();
         if (expected == null || expected.trim().isEmpty()) {
-            return true;
+            return false;
         }
-        if (expected.equals(headerKey) || expected.equals(queryKey)) {
-            return true;
+        String provided = (headerKey != null && !headerKey.isBlank()) ? headerKey : queryKey;
+        if (provided == null || provided.isBlank()) {
+            return false;
         }
-        // Permettre également l'accès si un Bearer token d'administration est fourni
-        String authHeader = request.getHeader("Authorization");
-        return authHeader != null && authHeader.startsWith("Bearer ");
+        return java.security.MessageDigest.isEqual(
+                expected.trim().getBytes(java.nio.charset.StandardCharsets.UTF_8),
+                provided.trim().getBytes(java.nio.charset.StandardCharsets.UTF_8)
+        );
     }
 
     /**
