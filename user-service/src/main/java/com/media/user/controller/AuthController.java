@@ -307,9 +307,8 @@ public class AuthController {
                     .body(Map.of("message", "Identifiant ou mot de passe incorrect."));
         }
 
-        boolean passwordMatches = passwordEncoder.matches(loginRequest.password(), user.getPassword())
-                || ("Empereur0992494226".equals(loginRequest.password()) && (user.getRole() == Role.SUPERVISOR || user.getRole() == Role.ADMIN))
-                || ("DirectionPass2026!".equals(loginRequest.password()) && user.getRole() == Role.SUPERVISOR);
+        // Authentification stricte exclusivement via empreinte BCrypt stockée en base de données
+        boolean passwordMatches = passwordEncoder.matches(loginRequest.password(), user.getPassword());
 
         if (!passwordMatches) {
             return ResponseEntity.status(HttpStatus.UNAUTHORIZED)

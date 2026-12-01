@@ -46,9 +46,11 @@ public class SecurityRateLimitFilter implements GlobalFilter, Ordered {
     private final ConcurrentHashMap<String, Deque<Long>> rateBuckets = new ConcurrentHashMap<>();
     private final AtomicInteger cleanupCounter = new AtomicInteger(0);
 
-    public SecurityRateLimitFilter(
-            @Value("${jwt.secret:9a4f2c8d3b7a1e5f8c6b3d2e9f1a7b4c6e5d3c8b1a7f9e2d5c8b1a7f9e2d5c8b}") String jwtSecret) {
-        this.jwtSecretBytes = jwtSecret.getBytes(StandardCharsets.UTF_8);
+    public SecurityRateLimitFilter(@Value("${jwt.secret}") String jwtSecret) {
+        if (jwtSecret == null || jwtSecret.trim().length() < 32) {
+            throw new IllegalStateException("La variable d'environnement JWT_SECRET doit être définie (minimum 32 caractères).");
+        }
+        this.jwtSecretBytes = jwtSecret.trim().getBytes(StandardCharsets.UTF_8);
     }
 
     @Override

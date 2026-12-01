@@ -85,7 +85,7 @@ services:
       SERVER_PORT: 8080
       EUREKA_URI: http://discovery-server:8761/eureka/
       EUREKA_INSTANCE_PREFER_IP_ADDRESS: "true"
-      JWT_SECRET: ${JWT_SECRET:-9a4f2c8d3b7a1e5f8c6b3d2e9f1a7b4c6e5d3c8b1a7f9e2d5c8b1a7f9e2d5c8b}
+      JWT_SECRET: ${JWT_SECRET:?JWT_SECRET doit être défini dans le fichier .env}
     depends_on:
       - discovery-server
     restart: always
@@ -109,7 +109,7 @@ services:
       DB_PASSWORD: ${DB_PASSWORD:-postgres}
       EUREKA_URI: http://discovery-server:8761/eureka/
       EUREKA_INSTANCE_PREFER_IP_ADDRESS: "true"
-      JWT_SECRET: ${JWT_SECRET:-9a4f2c8d3b7a1e5f8c6b3d2e9f1a7b4c6e5d3c8b1a7f9e2d5c8b1a7f9e2d5c8b}
+      JWT_SECRET: ${JWT_SECRET:?JWT_SECRET doit être défini dans le fichier .env}
       MAIL_HOST: ${MAIL_HOST:-smtp.gmail.com}
       MAIL_PORT: ${MAIL_PORT:-587}
       MAIL_USERNAME: ${MAIL_USERNAME:-lifechannelactualites@gmail.com}

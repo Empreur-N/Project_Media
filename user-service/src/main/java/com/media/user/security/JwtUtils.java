@@ -15,7 +15,10 @@ public class JwtUtils {
     private final long expiration;
 
     public JwtUtils(@Value("${jwt.secret}") String secret, @Value("${jwt.expiration}") long expiration) {
-        this.key = Keys.hmacShaKeyFor(secret.getBytes(StandardCharsets.UTF_8));
+        if (secret == null || secret.trim().length() < 32) {
+            throw new IllegalStateException("La variable d'environnement JWT_SECRET doit être définie (minimum 32 caractères).");
+        }
+        this.key = Keys.hmacShaKeyFor(secret.trim().getBytes(StandardCharsets.UTF_8));
         this.expiration = expiration;
     }
 
