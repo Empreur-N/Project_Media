@@ -55,12 +55,14 @@ const Login = () => {
     setLoading(true);
 
     try {
-      const data = await loginApi(username, password);
+      const data = await loginApi(username.trim(), password);
       login(data.token, {
         username: data.username,
         fullName: data.fullName || data.username,
         email: data.email,
-        role: data.role
+        role: data.role,
+        picture: data.picture || '',
+        sessionId: data.sessionId || null
       });
       redirectByRole(data.role);
     } catch (err) {

@@ -26,8 +26,13 @@ const JournalistSpace = () => {
   const [saving, setSaving] = useState(false);
   const [view, setView] = useState('list'); // 'list' or 'form'
   const [profileUploading, setProfileUploading] = useState(false);
+  const [profileImgError, setProfileImgError] = useState(false);
   const [showCustomThumbnail, setShowCustomThumbnail] = useState(false);
   const [showVideoModule, setShowVideoModule] = useState(false);
+
+  useEffect(() => {
+    setProfileImgError(false);
+  }, [user?.picture]);
 
   const handleProfilePhotoChange = async (e) => {
     const file = e.target.files && e.target.files[0];
@@ -509,8 +514,13 @@ const JournalistSpace = () => {
       <div className="agent-profile-header-card">
         <div className="agent-profile-avatar-container">
           <div className="agent-profile-avatar-wrap">
-            {user?.picture ? (
-              <img src={user.picture} alt={user?.fullName || user?.username} className="agent-profile-avatar-img" />
+            {user?.picture && !profileImgError ? (
+              <img 
+                src={getMediaUrl(user.picture)} 
+                alt={user?.fullName || user?.username} 
+                className="agent-profile-avatar-img"
+                onError={() => setProfileImgError(true)}
+              />
             ) : (
               <div className="agent-profile-avatar-placeholder">
                 <Camera size={26} color="var(--primary)" />

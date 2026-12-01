@@ -1,8 +1,7 @@
 package com.media.media.consumer;
 
-import org.springframework.amqp.core.Queue;
+import com.media.media.config.RabbitMQConfig;
 import org.springframework.amqp.rabbit.annotation.RabbitListener;
-import org.springframework.context.annotation.Bean;
 import org.springframework.stereotype.Component;
 
 import java.util.Map;
@@ -10,12 +9,7 @@ import java.util.Map;
 @Component
 public class MediaProcessConsumer {
 
-    public static final String MEDIA_PROCESS_QUEUE = "media.process";
-
-    @Bean
-    public Queue mediaProcessQueue() {
-        return new Queue(MEDIA_PROCESS_QUEUE, true);
-    }
+    public static final String MEDIA_PROCESS_QUEUE = RabbitMQConfig.MEDIA_PROCESS_QUEUE;
 
     @RabbitListener(queues = MEDIA_PROCESS_QUEUE)
     public void processMedia(Map<String, String> message) {

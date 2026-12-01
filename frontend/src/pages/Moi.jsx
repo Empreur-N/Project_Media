@@ -163,7 +163,15 @@ const Moi = () => {
       >
         <div className="moi-avatar-wrap">
           {user?.picture ? (
-            <img src={user.picture} alt={displayName} className="moi-avatar-img" />
+            <img 
+              src={getMediaUrl(user.picture)} 
+              alt={displayName} 
+              className="moi-avatar-img" 
+              onError={(e) => {
+                e.currentTarget.onerror = null;
+                e.currentTarget.src = "https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&w=400&q=80";
+              }}
+            />
           ) : (
             <img 
               src="https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&w=400&q=80" 
@@ -422,9 +430,13 @@ const Moi = () => {
                 <div style={{ display: 'flex', alignItems: 'center', gap: '16px', marginBottom: '20px' }}>
                   <div className="moi-avatar-wrap" style={{ width: '68px', height: '68px' }}>
                     <img 
-                      src="https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&w=400&q=80" 
+                      src={user?.picture ? getMediaUrl(user.picture) : "https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&w=400&q=80"} 
                       alt={displayName} 
                       className="moi-avatar-img" 
+                      onError={(e) => {
+                        e.currentTarget.onerror = null;
+                        e.currentTarget.src = "https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&w=400&q=80";
+                      }}
                     />
                   </div>
                   <div>
