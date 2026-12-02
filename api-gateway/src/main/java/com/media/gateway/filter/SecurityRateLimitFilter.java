@@ -184,12 +184,12 @@ public class SecurityRateLimitFilter implements GlobalFilter, Ordered {
             return AccessRequirement.AUTHENTICATED;
         }
 
-        // Live service
+        // Live service (Journalistes, Éditeurs et Administrateurs peuvent programmer et piloter un direct)
         if (path.startsWith("/api/lives")) {
             if (isGet) {
                 return AccessRequirement.PUBLIC;
             }
-            return AccessRequirement.roles(EDITOR_ROLES);
+            return AccessRequirement.roles(STAFF_ROLES);
         }
 
         // Podcast service

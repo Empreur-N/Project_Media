@@ -22,7 +22,10 @@ public class OtpService {
     }
 
     @Transactional
-    public void generateAndSendOtp(String email) {
+    public boolean generateAndSendOtp(String email) {
+        if (!emailService.isSmtpConfigured()) {
+            return false;
+        }
         String cleanEmail = email.trim().toLowerCase();
         
         // Génération d'un code à 6 chiffres sécurisé (000000 - 999999)
@@ -36,7 +39,7 @@ public class OtpService {
                 .build();
 
         otpRepository.save(verification);
-        emailService.sendOtpEmail(cleanEmail, otpCode);
+        return emailService.sendOtpEmail(cleanEmail, otpCode);
     }
 
     @Transactional

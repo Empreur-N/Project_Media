@@ -11,6 +11,7 @@ import com.media.user.model.UserSessionLog;
 import com.media.user.repository.UserRepository;
 import com.media.user.repository.UserSessionLogRepository;
 import com.media.user.security.JwtUtils;
+import com.media.user.service.EmailService;
 import com.media.user.service.OtpService;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
@@ -38,6 +39,7 @@ public class AuthController {
     private final PasswordEncoder passwordEncoder;
     private final JwtUtils jwtUtils;
     private final OtpService otpService;
+    private final EmailService emailService;
     private final RestClient restClient = RestClient.create();
 
     public AuthController(
@@ -45,12 +47,14 @@ public class AuthController {
             UserSessionLogRepository userSessionLogRepository,
             PasswordEncoder passwordEncoder, 
             JwtUtils jwtUtils, 
-            OtpService otpService) {
+            OtpService otpService,
+            EmailService emailService) {
         this.userRepository = userRepository;
         this.userSessionLogRepository = userSessionLogRepository;
         this.passwordEncoder = passwordEncoder;
         this.jwtUtils = jwtUtils;
         this.otpService = otpService;
+        this.emailService = emailService;
     }
 
     private static final String AUTH_COOKIE_NAME = "LC_AUTH_TOKEN";
@@ -125,11 +129,15 @@ public class AuthController {
     @PostMapping("/auth/send-otp")
     public ResponseEntity<?> sendOtp(@Valid @RequestBody SendOtpRequest request) {
         String email = request.email().trim().toLowerCase();
-        if (userRepository.existsByEmail(email)) {
+        if (userRepository.findByEmailIgnoreCase(email).isPresent()) {
             return ResponseEntity.status(HttpStatus.BAD_REQUEST)
                     .body(Map.of("message", "Un compte actif est déjà associé à cette adresse e-mail."));
         }
-        otpService.generateAndSendOtp(email);
+        boolean sent = otpService.generateAndSendOtp(email);
+        if (!sent) {
+            return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE)
+                    .body(Map.of("message", "Le service d'envoi d'e-mails SMTP (MAIL_PASSWORD) n'est pas encore configuré sur le serveur. Utilisez l'onglet 'Inscription Agent' sur /login pour soumettre votre demande directement à l'administrateur."));
+        }
         return ResponseEntity.ok(Map.of(
                 "message", "Code de confirmation envoyé avec succès à votre adresse e-mail."
         ));
@@ -212,34 +220,41 @@ public class AuthController {
 
     @PostMapping("/auth/register")
     public ResponseEntity<?> register(@Valid @RequestBody RegisterRequest registerRequest, HttpServletRequest request) {
-        if (userRepository.existsByUsername(registerRequest.username())) {
+        String cleanUsername = registerRequest.username().trim().toLowerCase();
+        String cleanEmail = registerRequest.email().trim().toLowerCase();
+        String cleanFullName = (registerRequest.fullName() != null && !registerRequest.fullName().isBlank())
+                ? sanitizePlainText(registerRequest.fullName())
+                : cleanUsername;
+
+        if (userRepository.findByUsernameIgnoreCase(cleanUsername).isPresent()) {
             return ResponseEntity.status(HttpStatus.BAD_REQUEST)
-                    .body(Map.of("message", "Nom d'utilisateur déjà pris"));
+                    .body(Map.of("message", "Cet identifiant est déjà utilisé. Veuillez en choisir un autre."));
         }
-        if (userRepository.existsByEmail(registerRequest.email())) {
+        if (userRepository.findByEmailIgnoreCase(cleanEmail).isPresent()) {
             return ResponseEntity.status(HttpStatus.BAD_REQUEST)
-                    .body(Map.of("message", "Email déjà utilisé"));
+                    .body(Map.of("message", "Cette adresse e-mail est déjà associée à un compte."));
         }
 
-        // Détermination sécurisée du rôle et du statut d'activation (Jakob Nielsen & Africanews Access Control)
+        // Vérifier si la création est effectuée par un Administrateur déjà connecté
+        org.springframework.security.core.Authentication auth = 
+                org.springframework.security.core.context.SecurityContextHolder.getContext().getAuthentication();
+        String creatorRole = "";
+        if (auth != null && auth.isAuthenticated() && !"anonymousUser".equals(auth.getPrincipal())) {
+            creatorRole = auth.getAuthorities().stream()
+                    .map(a -> a.getAuthority().replace("ROLE_", ""))
+                    .findFirst().orElse("");
+        }
+        boolean isAdminCreator = "ADMIN".equals(creatorRole) || "SUPER_ADMIN".equals(creatorRole);
+
+        // Détermination sécurisée du rôle et du statut d'activation
         Role role = Role.USER;
         boolean active = true;
 
-        if (registerRequest.role() != null) {
+        if (registerRequest.role() != null && !registerRequest.role().isBlank()) {
             try {
-                Role requestedRole = Role.valueOf(registerRequest.role().toUpperCase());
-                
-                // Récupérer les détails de l'utilisateur effectuant la requête
-                org.springframework.security.core.Authentication auth = 
-                        org.springframework.security.core.context.SecurityContextHolder.getContext().getAuthentication();
-                String creatorRole = "";
-                if (auth != null && auth.isAuthenticated() && !"anonymousUser".equals(auth.getPrincipal())) {
-                    creatorRole = auth.getAuthorities().stream()
-                            .map(a -> a.getAuthority().replace("ROLE_", ""))
-                            .findFirst().orElse("");
-                }
+                Role requestedRole = Role.valueOf(registerRequest.role().trim().toUpperCase());
 
-                if ("ADMIN".equals(creatorRole) || "SUPER_ADMIN".equals(creatorRole)) {
+                if (isAdminCreator) {
                     // Les administrateurs connectés peuvent attribuer n'importe quel rôle et activer immédiatement
                     role = requestedRole;
                     active = true;
@@ -260,9 +275,9 @@ public class AuthController {
         }
 
         User user = User.builder()
-                .username(registerRequest.username())
-                .fullName(registerRequest.fullName() != null && !registerRequest.fullName().isBlank() ? registerRequest.fullName().trim() : registerRequest.username())
-                .email(registerRequest.email())
+                .username(cleanUsername)
+                .fullName(cleanFullName)
+                .email(cleanEmail)
                 .password(passwordEncoder.encode(registerRequest.password()))
                 .role(role)
                 .emailVerified(true)
@@ -271,7 +286,22 @@ public class AuthController {
 
         userRepository.save(user);
 
+        // Envoi d'e-mail de confirmation si SMTP est configuré (non bloquant)
+        emailService.sendAccountConfirmationEmail(user.getEmail(), user.getFullName(), user.getRole().name(), active);
+
         if (active) {
+            if (isAdminCreator) {
+                // Ne JAMAIS écraser le cookie de session de l'administrateur lorsqu'il crée un autre compte
+                return ResponseEntity.status(HttpStatus.CREATED)
+                        .body(Map.of(
+                                "message", "Compte agent (" + user.getRole().name() + ") créé et activé avec succès !",
+                                "active", true,
+                                "username", user.getUsername(),
+                                "fullName", user.getFullName(),
+                                "email", user.getEmail(),
+                                "role", user.getRole().name()
+                        ));
+            }
             String token = jwtUtils.generateToken(user.getUsername(), user.getRole().name());
             return ResponseEntity.status(HttpStatus.CREATED)
                     .header(HttpHeaders.SET_COOKIE, buildAuthCookie(token, request).toString())
@@ -491,6 +521,10 @@ public class AuthController {
         }
 
         if (!user.isActive()) {
+            if (user.getRole() == Role.JOURNALIST || user.getRole() == Role.EDITOR) {
+                return ResponseEntity.status(HttpStatus.FORBIDDEN)
+                        .body(Map.of("message", "Votre compte agent (" + user.getRole().name() + ") est en attente d'activation par l'administrateur."));
+            }
             return ResponseEntity.status(HttpStatus.FORBIDDEN)
                     .body(Map.of("message", "Ce compte est désactivé."));
         }
@@ -591,6 +625,9 @@ public class AuthController {
         }
         user.setActive(active);
         userRepository.save(user);
+        if (active) {
+            emailService.sendAccountConfirmationEmail(user.getEmail(), user.getFullName(), user.getRole().name(), true);
+        }
         String action = active ? "activé" : "désactivé";
         return ResponseEntity.ok(Map.of("message", "Le compte utilisateur a été " + action + " avec succès."));
     }

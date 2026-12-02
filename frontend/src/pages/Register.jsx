@@ -103,9 +103,10 @@ const Register = () => {
 
       if (res.active && res.token) {
         // Compte lecteur actif immédiatement
-        authLogin({
-          token: res.token,
+        authLogin(res.token, {
           username: res.username,
+          fullName: res.fullName || fullName.trim() || res.username,
+          email: email.trim().toLowerCase(),
           role: res.role
         });
         setSuccessMsg(res.message);

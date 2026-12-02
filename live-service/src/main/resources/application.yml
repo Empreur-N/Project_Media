@@ -1,5 +1,10 @@
 server:
   port: ${SERVER_PORT:8088}
+  error:
+    include-stacktrace: never
+    include-exception: false
+    include-message: never
+    include-binding-errors: never
 
 spring:
   application:

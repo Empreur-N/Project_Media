@@ -253,6 +253,10 @@ export const updateLiveStatus = (id, status, token) => {
   return apiCall(`/lives/${id}/status?status=${status}`, 'PUT', null, token);
 };
 
+export const deleteLive = (id, token) => {
+  return apiCall(`/lives/${id}`, 'DELETE', null, token);
+};
+
 // --- Notifications ---
 export const getNotifications = (username) => {
   return apiCall(`/notifications?username=${encodeURIComponent(username)}`, 'GET');

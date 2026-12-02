@@ -63,16 +63,27 @@ const ManageUsers = () => {
   // Création / Pré-création de compte
   const handleCreateUser = async (e) => {
     e.preventDefault();
+    const cleanUsername = username.trim().toLowerCase().replace(/\s+/g, '_');
+    const cleanEmail = email.trim().toLowerCase();
+    if (cleanUsername.length < 3) {
+      showMessage("L'identifiant doit comporter au moins 3 caractères.", "error");
+      return;
+    }
+    if (!password || password.length < 6) {
+      showMessage("Le mot de passe doit comporter au moins 6 caractères.", "error");
+      return;
+    }
     setCreating(true);
     try {
       const registerData = {
-        username,
-        email,
+        username: cleanUsername,
+        fullName: username.trim(),
+        email: cleanEmail,
         password,
         role
       };
       
-      // Utilise le endpoint d'inscription générique (qui gère l'état d'activation et le droit de rôle côté Spring Boot)
+      // Utilise le endpoint d'inscription (conserve la session Admin intacte sans écraser le cookie)
       const res = await register(registerData);
       
       showMessage(res.message || "Utilisateur créé avec succès !");

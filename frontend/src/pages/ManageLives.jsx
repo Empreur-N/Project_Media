@@ -1,14 +1,17 @@
 import React, { useState, useEffect } from 'react';
 import { useAuth } from '../contexts/AuthContext';
-import { getAllLives, scheduleLive, updateLiveStatus } from '../services/api';
-import { Radio, Plus, Calendar, Clock, Tv, CheckCircle, AlertCircle, Play, Square, X } from 'lucide-react';
+import { useToast } from '../contexts/ToastContext';
+import { getAllLives, scheduleLive, updateLiveStatus, deleteLive } from '../services/api';
+import { Radio, Plus, Calendar, Clock, CheckCircle, AlertCircle, Play, Square, X, Trash2 } from 'lucide-react';
 
 const ManageLives = () => {
   const { user, token } = useAuth();
+  const { showToast } = useToast();
 
   const [lives, setLives] = useState([]);
   const [loading, setLoading] = useState(true);
-  const [showForm, setShowForm] = useState(false);
+  const [submitting, setSubmitting] = useState(false);
+  const [showForm, setShowForm] = useState(true);
   const [message, setMessage] = useState({ text: '', type: '' });
 
   // Form fields
@@ -17,12 +20,13 @@ const ManageLives = () => {
   const [streamUrl, setStreamUrl] = useState('');
   const [startTime, setStartTime] = useState('');
   const [endTime, setEndTime] = useState('');
+  const [launchMode, setLaunchMode] = useState('UPCOMING'); // 'UPCOMING' | 'LIVE'
 
   const fetchLives = async () => {
     setLoading(true);
     try {
       const data = await getAllLives();
-      setLives(data);
+      setLives(Array.isArray(data) ? data : []);
     } catch (error) {
       console.error(error);
     } finally {
@@ -36,34 +40,66 @@ const ManageLives = () => {
 
   const showMessage = (text, type = 'success') => {
     setMessage({ text, type });
-    setTimeout(() => setMessage({ text: '', type: '' }), 5000);
+    if (showToast) {
+      showToast(text, type === 'error' ? 'error' : 'success');
+    }
+    if (type === 'error') {
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    }
+    setTimeout(() => setMessage({ text: '', type: '' }), 6000);
   };
 
   const handleSchedule = async (e) => {
     e.preventDefault();
+    if (submitting) return;
+
+    const cleanTitle = title.trim();
+    const cleanUrl = streamUrl.trim();
+    const cleanDesc = description.trim();
+
+    if (!cleanTitle) {
+      showMessage("Veuillez saisir le titre du direct.", "error");
+      return;
+    }
+    if (!cleanUrl || (!cleanUrl.startsWith('http://') && !cleanUrl.startsWith('https://'))) {
+      showMessage("Veuillez renseigner un lien de flux valide (commençant par https://...).", "error");
+      return;
+    }
+    if (launchMode === 'UPCOMING' && !startTime) {
+      showMessage("Veuillez choisir la date et l'heure de début du direct programmé.", "error");
+      return;
+    }
+
+    setSubmitting(true);
     try {
       const payload = {
-        title,
-        description,
-        streamUrl,
+        title: cleanTitle,
+        description: cleanDesc || "Émission en direct sur LIFE CHANNEL TV.",
+        streamUrl: cleanUrl,
         startTime: startTime || null,
         endTime: endTime || null,
-        status: 'UPCOMING'
+        status: launchMode
       };
 
       await scheduleLive(payload, token);
-      showMessage("La diffusion en direct a été planifiée avec succès !");
-      
-      // Reset form
+      showMessage(
+        launchMode === 'LIVE'
+          ? "La diffusion en direct est maintenant EN LIGNE !"
+          : "La diffusion en direct a été planifiée avec succès !"
+      );
+
       setTitle('');
       setDescription('');
       setStreamUrl('');
       setStartTime('');
       setEndTime('');
+      setLaunchMode('UPCOMING');
       setShowForm(false);
       fetchLives();
     } catch (error) {
-      showMessage(error.message, 'error');
+      showMessage(error.message || "Erreur lors de l'enregistrement du direct.", 'error');
+    } finally {
+      setSubmitting(false);
     }
   };
 
@@ -71,7 +107,24 @@ const ManageLives = () => {
     try {
       const nextStatus = currentStatus === 'UPCOMING' ? 'LIVE' : 'ENDED';
       await updateLiveStatus(id, nextStatus, token);
-      showMessage(`Le statut du direct a été mis à jour à : ${nextStatus}`);
+      showMessage(
+        nextStatus === 'LIVE'
+          ? "Le direct a démarré et est diffusé sur le portail !"
+          : "La diffusion en direct a été clôturée."
+      );
+      fetchLives();
+    } catch (error) {
+      showMessage(error.message, 'error');
+    }
+  };
+
+  const handleDeleteLive = async (id) => {
+    if (!window.confirm("Voulez-vous vraiment supprimer ce programme de la grille ?")) {
+      return;
+    }
+    try {
+      await deleteLive(id, token);
+      showMessage("Programme supprimé avec succès.");
       fetchLives();
     } catch (error) {
       showMessage(error.message, 'error');
@@ -91,27 +144,26 @@ const ManageLives = () => {
     }
   };
 
+  const canManage = user && ['JOURNALIST', 'EDITOR', 'ADMIN', 'SUPER_ADMIN', 'SUPERVISOR'].includes(user.role);
+
   return (
     <div className="container animate-fade-in admin-page-container">
       <div className="admin-page-header">
         <div>
-          <h1 style={styles.title}>
-            {user?.role === 'SUPERVISOR' ? 'Suivi des Directs Radio & TV' : 'Gestion des Directs'}
-          </h1>
+          <h1 style={styles.title}>Gestion des Directs TV & Radio</h1>
           <p style={styles.subtitle}>
-            {user?.role === 'SUPERVISOR' 
-              ? 'Supervision en temps réel des flux de streaming et émissions programmées' 
-              : 'Planifiez des émissions télé/radio en direct ou commutez les flux actifs'}
+            Planifiez une diffusion à l'avance ou démarrez immédiatement un flux en direct sur LIFE CHANNEL
           </p>
         </div>
-        {user?.role !== 'SUPERVISOR' && (
+        {canManage && (
           <button 
+            type="button"
             onClick={() => setShowForm(!showForm)} 
             className={`btn ${showForm ? "btn-secondary" : "btn-primary"}`}
             style={styles.addBtn}
           >
             {showForm ? <X size={18} /> : <Plus size={18} />} 
-            <span>{showForm ? "Annuler" : "Programmer un Direct"}</span>
+            <span>{showForm ? "Fermer le formulaire" : "Programmer un Direct"}</span>
           </button>
         )}
       </div>
@@ -121,7 +173,7 @@ const ManageLives = () => {
         <div style={{
           ...styles.alert,
           backgroundColor: message.type === 'error' ? 'rgba(239, 68, 68, 0.1)' : 'rgba(16, 185, 129, 0.1)',
-          borderColor: message.type === 'error' ? 'rgba(239, 68, 68, 0.2)' : 'rgba(16, 185, 129, 0.2)',
+          borderColor: message.type === 'error' ? 'rgba(239, 68, 68, 0.25)' : 'rgba(16, 185, 129, 0.25)',
           color: message.type === 'error' ? 'var(--error)' : 'var(--accent)'
         }}>
           {message.type === 'error' ? <AlertCircle size={18} /> : <CheckCircle size={18} />}
@@ -129,10 +181,38 @@ const ManageLives = () => {
         </div>
       )}
 
-      {/* Formulaire de planification */}
-      {showForm && (
-        <form onSubmit={handleSchedule} className="glass-card admin-form-card">
-          <h3 style={styles.formTitle}>Programmer une Diffusion</h3>
+      {/* Formulaire de planification ou lancement direct */}
+      {showForm && canManage && (
+        <form onSubmit={handleSchedule} noValidate className="glass-card admin-form-card">
+          <h3 style={styles.formTitle}>Programmer ou Lancer un Direct</h3>
+
+          <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap', marginBottom: '20px' }}>
+            <button
+              type="button"
+              onClick={() => setLaunchMode('UPCOMING')}
+              className={`btn ${launchMode === 'UPCOMING' ? 'btn-primary' : 'btn-secondary'}`}
+              style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', fontSize: '13px', minHeight: '42px' }}
+            >
+              <Calendar size={15} /> Programmer pour plus tard
+            </button>
+            <button
+              type="button"
+              onClick={() => setLaunchMode('LIVE')}
+              className={`btn ${launchMode === 'LIVE' ? 'btn-primary' : 'btn-secondary'}`}
+              style={{
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: '6px',
+                fontSize: '13px',
+                minHeight: '42px',
+                background: launchMode === 'LIVE' ? '#dc2626' : undefined,
+                borderColor: launchMode === 'LIVE' ? '#ef4444' : undefined,
+                color: launchMode === 'LIVE' ? '#ffffff' : undefined
+              }}
+            >
+              <Radio size={15} /> Démarrer immédiatement en Direct
+            </button>
+          </div>
           
           <div className="admin-form-grid">
             <div className="form-group">
@@ -142,48 +222,46 @@ const ManageLives = () => {
                 className="form-input"
                 value={title}
                 onChange={(e) => setTitle(e.target.value)}
-                placeholder="Ex: Journal Télévisé 20h"
-                required
+                placeholder="Ex: Journal Télévisé 20h - Kinshasa"
               />
             </div>
 
             <div className="form-group">
-              <label className="form-label">Lien du flux (Stream URL / YouTube Embed) *</label>
+              <label className="form-label">Lien du flux (YouTube Live, Facebook, HLS .m3u8) *</label>
               <input
-                type="text"
+                type="url"
                 className="form-input"
                 value={streamUrl}
                 onChange={(e) => setStreamUrl(e.target.value)}
                 placeholder="Ex: https://www.youtube.com/watch?v=..."
-                required
               />
             </div>
 
             <div className="form-group admin-col-full">
-              <label className="form-label">Description du programme *</label>
+              <label className="form-label">Description du programme</label>
               <textarea
                 className="form-input"
                 value={description}
                 onChange={(e) => setDescription(e.target.value)}
                 placeholder="Présentez les thèmes qui seront abordés lors de la diffusion..."
                 rows="3"
-                required
               />
             </div>
 
             <div className="form-group">
-              <label className="form-label">Date & Heure de début *</label>
+              <label className="form-label">
+                Date & Heure de début {launchMode === 'UPCOMING' ? '*' : '(Optionnel — maintenant par défaut)'}
+              </label>
               <input
                 type="datetime-local"
                 className="form-input"
                 value={startTime}
                 onChange={(e) => setStartTime(e.target.value)}
-                required
               />
             </div>
 
             <div className="form-group">
-              <label className="form-label">Date & Heure de fin (Prévue)</label>
+              <label className="form-label">Date & Heure de fin prévue (Optionnel)</label>
               <input
                 type="datetime-local"
                 className="form-input"
@@ -195,21 +273,28 @@ const ManageLives = () => {
 
           <button 
             type="submit" 
-            className="btn btn-primary admin-submit-btn" 
+            disabled={submitting}
+            className="btn btn-primary admin-submit-btn"
+            style={{ minHeight: '44px', touchAction: 'manipulation', display: 'inline-flex', alignItems: 'center', gap: '8px' }}
           >
-            <Radio size={16} /> Enregistrer le programme
+            <Radio size={16} />
+            <span>
+              {submitting
+                ? "Enregistrement en cours..."
+                : (launchMode === 'LIVE' ? "Lancer le Direct maintenant" : "Enregistrer le programme")}
+            </span>
           </button>
         </form>
       )}
 
       {/* Liste des directs existants */}
       <div className="glass-card" style={styles.listCard}>
-        <h3 style={styles.listTitle}>Grille des Programmes</h3>
+        <h3 style={styles.listTitle}>Grille des Programmes ({lives.length})</h3>
 
         {loading ? (
           <p style={{ color: 'var(--text-muted)' }}>Chargement de la grille...</p>
         ) : lives.length === 0 ? (
-          <p style={{ color: 'var(--text-muted)', fontStyle: 'italic' }}>Aucune diffusion planifiée.</p>
+          <p style={{ color: 'var(--text-muted)', fontStyle: 'italic' }}>Aucune diffusion planifiée pour le moment.</p>
         ) : (
           <div style={styles.tableWrapper}>
             <table style={styles.table}>
@@ -219,7 +304,7 @@ const ManageLives = () => {
                   <th style={styles.th}>Programme</th>
                   <th style={styles.th}>Début prévu</th>
                   <th style={styles.th}>Lien du flux</th>
-                  <th style={styles.th} style={{ textAlign: 'right' }}>Actions</th>
+                  <th style={{ ...styles.th, textAlign: 'right' }}>Actions</th>
                 </tr>
               </thead>
               <tbody>
@@ -233,38 +318,47 @@ const ManageLives = () => {
                     <td style={styles.td}>
                       <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
                         <Clock size={13} style={{ color: 'var(--primary)' }} />
-                        {new Date(l.startTime).toLocaleString('fr-FR')}
+                        {l.startTime ? new Date(l.startTime).toLocaleString('fr-FR') : 'Immédiat'}
                       </div>
                     </td>
-                    <td style={{ ...styles.td, fontSize: '12px', color: 'var(--text-muted)' }}>{l.streamUrl}</td>
+                    <td style={{ ...styles.td, fontSize: '12px', color: 'var(--text-muted)', maxWidth: '220px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                      {l.streamUrl}
+                    </td>
                     <td style={{ ...styles.td, textAlign: 'right' }}>
-                      {user?.role === 'SUPERVISOR' ? (
-                        <span style={{ fontSize: '12px', color: 'var(--text-muted)' }}>Supervision</span>
-                      ) : (
-                        <>
-                          {l.status === 'UPCOMING' && (
-                            <button 
-                              onClick={() => handleToggleStatus(l.id, l.status)}
-                              className="btn btn-secondary"
-                              style={{ ...styles.actionBtn, color: 'var(--error)', borderColor: 'rgba(239, 68, 68, 0.2)' }}
-                            >
-                              <Play size={12} fill="currentColor" /> Démarrer le live
-                            </button>
-                          )}
-                          {l.status === 'LIVE' && (
-                            <button 
-                              onClick={() => handleToggleStatus(l.id, l.status)}
-                              className="btn btn-secondary"
-                              style={{ ...styles.actionBtn, color: 'var(--text-muted)', borderColor: 'var(--border-color)' }}
-                            >
-                              <Square size={12} fill="currentColor" /> Clôturer
-                            </button>
-                          )}
-                          {l.status === 'ENDED' && (
-                            <span style={{ fontSize: '12px', color: 'var(--text-muted)', fontStyle: 'italic' }}>Diffusé</span>
-                          )}
-                        </>
-                      )}
+                      <div style={{ display: 'inline-flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap', justifyContent: 'flex-end' }}>
+                        {l.status === 'UPCOMING' && (
+                          <button 
+                            type="button"
+                            onClick={() => handleToggleStatus(l.id, l.status)}
+                            className="btn btn-secondary"
+                            style={{ ...styles.actionBtn, color: 'var(--error)', borderColor: 'rgba(239, 68, 68, 0.3)' }}
+                          >
+                            <Play size={12} fill="currentColor" /> Démarrer le live
+                          </button>
+                        )}
+                        {l.status === 'LIVE' && (
+                          <button 
+                            type="button"
+                            onClick={() => handleToggleStatus(l.id, l.status)}
+                            className="btn btn-secondary"
+                            style={{ ...styles.actionBtn, color: 'var(--text-muted)', borderColor: 'var(--border-color)' }}
+                          >
+                            <Square size={12} fill="currentColor" /> Clôturer
+                          </button>
+                        )}
+                        {l.status === 'ENDED' && (
+                          <span style={{ fontSize: '12px', color: 'var(--text-muted)', fontStyle: 'italic' }}>Diffusé</span>
+                        )}
+                        <button
+                          type="button"
+                          onClick={() => handleDeleteLive(l.id)}
+                          className="btn btn-secondary"
+                          style={{ ...styles.actionBtn, color: '#ef4444', borderColor: 'rgba(239,68,68,0.2)' }}
+                          title="Supprimer"
+                        >
+                          <Trash2 size={13} />
+                        </button>
+                      </div>
                     </td>
                   </tr>
                 ))}
@@ -278,17 +372,6 @@ const ManageLives = () => {
 };
 
 const styles = {
-  container: {
-    padding: '40px 24px 80px',
-  },
-  header: {
-    display: 'flex',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    marginBottom: '30px',
-    borderBottom: '1px solid var(--border-color)',
-    paddingBottom: '20px',
-  },
   title: {
     fontSize: '28px',
     marginBottom: '6px',
@@ -313,22 +396,9 @@ const styles = {
     marginBottom: '20px',
     fontSize: '14px',
   },
-  form: {
-    padding: '30px',
-    marginBottom: '30px',
-  },
   formTitle: {
     fontSize: '18px',
-    marginBottom: '24px',
-  },
-  formGrid: {
-    display: 'grid',
-    gridTemplateColumns: '1fr 1fr',
-    gap: '20px',
-    marginBottom: '24px',
-  },
-  submitBtn: {
-    padding: '12px 28px',
+    marginBottom: '18px',
   },
   listCard: {
     padding: '30px',
@@ -370,9 +440,12 @@ const styles = {
     fontWeight: '700',
   },
   actionBtn: {
-    padding: '4px 10px',
+    display: 'inline-flex',
+    alignItems: 'center',
+    gap: '5px',
+    padding: '6px 10px',
     fontSize: '12px',
-    borderRadius: '4px',
+    borderRadius: '6px',
   }
 };
 

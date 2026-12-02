@@ -230,6 +230,9 @@ const Navbar = () => {
                             <Link to="/admin/journalist" className="dropdown-item" onClick={handleLinkClick}>
                               Écrire un article
                             </Link>
+                            <Link to="/admin/lives" className="dropdown-item" onClick={handleLinkClick}>
+                              Programmer un Live
+                            </Link>
                             <Link to="/admin/podcasts" className="dropdown-item" onClick={handleLinkClick}>
                               Mes Podcasts
                             </Link>

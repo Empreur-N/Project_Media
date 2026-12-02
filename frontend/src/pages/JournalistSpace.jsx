@@ -490,6 +490,15 @@ const JournalistSpace = () => {
         </div>
         <div className="journalist-header-actions">
           <Link 
+            to="/admin/lives" 
+            className="btn btn-secondary" 
+            style={{ display: 'inline-flex', alignItems: 'center', gap: '8px', fontSize: '13px', borderColor: 'rgba(239, 68, 68, 0.35)', color: '#f87171' }}
+            title="Programmer ou lancer une diffusion TV/Radio en direct"
+          >
+            <Tv size={16} />
+            <span>Programmer un Live</span>
+          </Link>
+          <Link 
             to="/admin/messages?category=TECH_SUPPORT" 
             className="btn btn-secondary" 
             style={{ display: 'inline-flex', alignItems: 'center', gap: '8px', fontSize: '13px' }}

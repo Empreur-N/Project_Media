@@ -5,6 +5,7 @@ import { getFullImageUrl, handleImageError } from '../utils/imageUtils';
 import { IMPORTED_ARTICLES } from '../data/importedArticles';
 import { Link } from 'react-router-dom';
 import { useAudioPlayer } from '../contexts/AudioPlayerContext';
+import { useAuth } from '../contexts/AuthContext';
 import { useToast } from '../contexts/ToastContext';
 import AdPlacement from '../components/AdPlacement';
 
@@ -141,7 +142,9 @@ const LiveStream = () => {
   const [isPlayingLive, setIsPlayingLive] = useState(false);
 
   const { isPlaying, togglePlay } = useAudioPlayer();
+  const { user } = useAuth();
   const { showToast } = useToast();
+  const canScheduleLive = user && ['JOURNALIST', 'EDITOR', 'ADMIN', 'SUPER_ADMIN', 'SUPERVISOR'].includes(user.role);
 
   const handleSelectVideo = (vid) => {
     setCurrentVideo(vid);
@@ -262,6 +265,15 @@ const LiveStream = () => {
               REGARDEZ LIFE CHANNEL EN DIRECT
             </h1>
           </div>
+          {canScheduleLive && (
+            <Link
+              to="/admin/lives"
+              className="btn btn-primary"
+              style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', fontSize: '12px', padding: '8px 14px' }}
+            >
+              <Radio size={14} /> Programmer un Live
+            </Link>
+          )}
         </div>
       </div>
 
