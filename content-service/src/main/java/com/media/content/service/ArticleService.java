@@ -31,4 +31,16 @@ public class ArticleService {
             return articleRepository.findByStatusOrderByCreatedAtDesc(targetStatus);
         }
     }
+
+    public List<Article> getAllArticlesAllStatuses(String category, String region) {
+        if (category != null && region != null) {
+            return articleRepository.findByCategoryAndRegionOrderByCreatedAtDesc(category, region);
+        } else if (category != null) {
+            return articleRepository.findByCategoryOrderByCreatedAtDesc(category);
+        } else if (region != null) {
+            return articleRepository.findByRegionOrderByCreatedAtDesc(region);
+        } else {
+            return articleRepository.findAllByOrderByCreatedAtDesc();
+        }
+    }
 }

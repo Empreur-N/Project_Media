@@ -239,14 +239,20 @@ const Navbar = () => {
                           </>
                         )}
 
-                        {/* Supervisor / Direction shortcuts (Fondateurs) */}
+                        {/* Supervisor / Direction shortcuts (Fondateurs - Lecture seule) */}
                         {user.role === 'SUPERVISOR' && (
                           <>
                             <Link to="/admin" className="dropdown-item" onClick={handleLinkClick} style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                              <BarChart3 size={14} style={{ color: 'var(--primary)' }} /> Cockpit Direction & KPIs
+                              <BarChart3 size={14} style={{ color: 'var(--primary)' }} /> Cockpit Fondateur & Audit
+                            </Link>
+                            <Link to="/admin/users" className="dropdown-item" onClick={handleLinkClick} style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                              <User size={14} style={{ color: 'var(--primary)' }} /> Comptes & Connexions
                             </Link>
                             <Link to="/admin/editor" className="dropdown-item" onClick={handleLinkClick} style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                              <FileText size={14} style={{ color: 'var(--primary)' }} /> Validation & Relecture
+                              <FileText size={14} style={{ color: 'var(--primary)' }} /> Soumissions (Lecture)
+                            </Link>
+                            <Link to="/admin/comments" className="dropdown-item" onClick={handleLinkClick} style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                              <MessageSquare size={14} style={{ color: 'var(--primary)' }} /> Commentaires Signalés
                             </Link>
                             <Link to="/admin/podcasts" className="dropdown-item" onClick={handleLinkClick} style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
                               <Mic size={14} style={{ color: 'var(--primary)' }} /> Suivi des Podcasts

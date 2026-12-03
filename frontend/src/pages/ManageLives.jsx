@@ -8,10 +8,13 @@ const ManageLives = () => {
   const { user, token } = useAuth();
   const { showToast } = useToast();
 
+  const canManage = user && ['JOURNALIST', 'EDITOR', 'ADMIN', 'SUPER_ADMIN'].includes(user.role);
+  const isSupervisor = user?.role === 'SUPERVISOR';
+
   const [lives, setLives] = useState([]);
   const [loading, setLoading] = useState(true);
   const [submitting, setSubmitting] = useState(false);
-  const [showForm, setShowForm] = useState(true);
+  const [showForm, setShowForm] = useState(Boolean(canManage));
   const [message, setMessage] = useState({ text: '', type: '' });
 
   // Form fields
@@ -144,15 +147,15 @@ const ManageLives = () => {
     }
   };
 
-  const canManage = user && ['JOURNALIST', 'EDITOR', 'ADMIN', 'SUPER_ADMIN', 'SUPERVISOR'].includes(user.role);
-
   return (
     <div className="container animate-fade-in admin-page-container">
       <div className="admin-page-header">
         <div>
-          <h1 style={styles.title}>Gestion des Directs TV & Radio</h1>
+          <h1 style={styles.title}>{isSupervisor ? "Suivi des Directs TV & Radio (Lecture seule)" : "Gestion des Directs TV & Radio"}</h1>
           <p style={styles.subtitle}>
-            Planifiez une diffusion à l'avance ou démarrez immédiatement un flux en direct sur LIFE CHANNEL
+            {isSupervisor
+              ? "Consultation en temps réel de la grille des directs programmés, en cours et terminés."
+              : "Planifiez une diffusion à l'avance ou démarrez immédiatement un flux en direct sur LIFE CHANNEL"}
           </p>
         </div>
         {canManage && (

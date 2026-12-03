@@ -35,6 +35,10 @@ public class CommentController {
             @Valid @RequestBody Comment comment,
             @RequestHeader(value = "X-Auth-User", required = false) String authUser,
             @RequestHeader(value = "X-Auth-Role", required = false) String authRole) {
+        if ("SUPERVISOR".equalsIgnoreCase(authRole)) {
+            return ResponseEntity.status(HttpStatus.FORBIDDEN)
+                    .body(Map.of("message", "Mode Lecture Seule (Fondateur / Superviseur) : publication de commentaire non autorisée."));
+        }
         String cleanContent = InputSanitizer.sanitizePlainText(comment.getContent());
         if (cleanContent == null || cleanContent.isBlank()) {
             return ResponseEntity.status(HttpStatus.BAD_REQUEST)
@@ -92,8 +96,7 @@ public class CommentController {
 
         boolean isModerator = authRole != null && (authRole.equalsIgnoreCase("ADMIN")
                 || authRole.equalsIgnoreCase("SUPER_ADMIN")
-                || authRole.equalsIgnoreCase("EDITOR")
-                || authRole.equalsIgnoreCase("SUPERVISOR"));
+                || authRole.equalsIgnoreCase("EDITOR"));
         boolean isOwner = authUser != null && comment.getUsername() != null
                 && comment.getUsername().equalsIgnoreCase(authUser);
 
@@ -144,7 +147,12 @@ public class CommentController {
     @PutMapping("/{id}/moderate")
     public ResponseEntity<?> moderateComment(
             @PathVariable Long id,
-            @RequestParam CommentStatus action) {
+            @RequestParam CommentStatus action,
+            @RequestHeader(value = "X-Auth-Role", required = false) String authRole) {
+        if ("SUPERVISOR".equalsIgnoreCase(authRole)) {
+            return ResponseEntity.status(HttpStatus.FORBIDDEN)
+                    .body(Map.of("message", "Mode Lecture Seule (Fondateur / Superviseur) : modération non autorisée."));
+        }
         
         Comment comment = commentRepository.findById(id).orElse(null);
         if (comment == null) {

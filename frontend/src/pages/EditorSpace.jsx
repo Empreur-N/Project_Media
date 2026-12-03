@@ -6,6 +6,7 @@ import { getFullImageUrl } from '../utils/imageUtils';
 
 const EditorSpace = () => {
   const { user, token } = useAuth();
+  const isReadOnly = user?.role === 'SUPERVISOR';
   
   const [articles, setArticles] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -144,8 +145,12 @@ const EditorSpace = () => {
       {/* Header */}
       <div style={styles.header}>
         <div>
-          <h1 style={styles.title}>Espace Rédacteur en Chef</h1>
-          <p style={styles.subtitle}>Relisez les articles soumis, validez les publications ou demandez des modifications</p>
+          <h1 style={styles.title}>{isReadOnly ? "Supervision des Soumissions & Audit (Lecture seule)" : "Espace Rédacteur en Chef"}</h1>
+          <p style={styles.subtitle}>
+            {isReadOnly
+              ? "Consultation en lecture seule des articles en attente de validation et du registre d'audit légal."
+              : "Relisez les articles soumis, validez les publications ou demandez des modifications"}
+          </p>
         </div>
         <div style={{ display: 'flex', gap: '10px', alignItems: 'center', flexWrap: 'wrap' }}>
           <button 
@@ -155,13 +160,15 @@ const EditorSpace = () => {
           >
             <ShieldCheck size={16} /> Registre d'Audit Légal
           </button>
-          <button 
-            className="btn btn-secondary"
-            onClick={() => setBreakingModalOpen(true)}
-            style={{ display: 'flex', alignItems: 'center', gap: '8px', color: '#ef4444', borderColor: 'rgba(239,68,68,0.3)', padding: '8px 16px', fontSize: '13px' }}
-          >
-            <Radio size={16} /> Diffuser une Alerte Info (Breaking News)
-          </button>
+          {!isReadOnly && (
+            <button 
+              className="btn btn-secondary"
+              onClick={() => setBreakingModalOpen(true)}
+              style={{ display: 'flex', alignItems: 'center', gap: '8px', color: '#ef4444', borderColor: 'rgba(239,68,68,0.3)', padding: '8px 16px', fontSize: '13px' }}
+            >
+              <Radio size={16} /> Diffuser une Alerte Info (Breaking News)
+            </button>
+          )}
         </div>
       </div>
 
@@ -269,30 +276,38 @@ const EditorSpace = () => {
 
             {/* Right side: review panel */}
             <div className="glass-card" style={styles.controlPanel}>
-              <h3 style={styles.panelTitle}>Évaluation de l'Article</h3>
-              <p style={{ color: 'var(--text-muted)', fontSize: '14px', marginBottom: '24px' }}>
-                Prenez une décision pour cet article. La publication le rendra immédiatement visible pour tous les visiteurs.
-              </p>
+              <h3 style={styles.panelTitle}>{isReadOnly ? "Mode Lecture Seule (Fondateur)" : "Évaluation de l'Article"}</h3>
+              {isReadOnly ? (
+                <p style={{ color: 'var(--text-secondary)', fontSize: '14px', lineHeight: '1.6' }}>
+                  Votre compte Fondateur / Superviseur dispose d'un accès complet en consultation. Pour transmettre des remarques ou demander une correction à l'équipe, utilisez la Messagerie Interne.
+                </p>
+              ) : (
+                <>
+                  <p style={{ color: 'var(--text-muted)', fontSize: '14px', marginBottom: '24px' }}>
+                    Prenez une décision pour cet article. La publication le rendra immédiatement visible pour tous les visiteurs.
+                  </p>
 
-              <div style={styles.actionBlock}>
-                <button
-                  onClick={() => handleReviewAction('PUBLISHED')}
-                  className="btn btn-primary"
-                  style={{ ...styles.actionBtn, background: 'var(--accent)' }}
-                  disabled={submitting}
-                >
-                  <CheckCircle2 size={18} /> Approuver & Publier
-                </button>
+                  <div style={styles.actionBlock}>
+                    <button
+                      onClick={() => handleReviewAction('PUBLISHED')}
+                      className="btn btn-primary"
+                      style={{ ...styles.actionBtn, background: 'var(--accent)' }}
+                      disabled={submitting}
+                    >
+                      <CheckCircle2 size={18} /> Approuver & Publier
+                    </button>
 
-                <button
-                  onClick={() => handleReviewAction('REVISION_REQUIRED')}
-                  className="btn btn-secondary"
-                  style={{ ...styles.actionBtn, color: 'var(--error)', borderColor: 'rgba(239,68,68,0.2)' }}
-                  disabled={submitting}
-                >
-                  <XCircle size={18} /> Demander des corrections
-                </button>
-              </div>
+                    <button
+                      onClick={() => handleReviewAction('REVISION_REQUIRED')}
+                      className="btn btn-secondary"
+                      style={{ ...styles.actionBtn, color: 'var(--error)', borderColor: 'rgba(239,68,68,0.2)' }}
+                      disabled={submitting}
+                    >
+                      <XCircle size={18} /> Demander des corrections
+                    </button>
+                  </div>
+                </>
+              )}
             </div>
           </div>
         </div>

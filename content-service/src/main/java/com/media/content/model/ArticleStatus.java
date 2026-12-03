@@ -7,5 +7,6 @@ public enum ArticleStatus {
     APPROVED,
     PUBLISHED,
     ARCHIVED,
+    DELETED,
     REVISION_REQUIRED
 }

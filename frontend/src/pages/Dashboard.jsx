@@ -2,7 +2,7 @@ import React, { useState, useEffect, useMemo } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useAuth } from '../contexts/AuthContext';
 import { useTimezone } from '../contexts/TimezoneContext';
-import { getArticles } from '../services/api';
+import { getArticles, getAllAuditLogs, getUsers, getUserLoginHistory, archiveArticle, deleteArticle } from '../services/api';
 import { IMPORTED_ARTICLES } from '../data/importedArticles';
 import { formatRdcDateTime } from '../utils/timeUtils';
 import { getFullImageUrl, handleImageError } from '../utils/imageUtils';
@@ -11,7 +11,7 @@ import {
   CheckCircle2, ShieldCheck, Search, Filter, Eye, Edit, 
   ExternalLink, Calendar, MapPin, Tag, UserCheck, RefreshCw,
   Tv, MessageSquare, ArrowRight, BookOpen, Share2, Globe, Check, AlertCircle, Landmark,
-  Play, Video, Camera, Key
+  Play, Video, Camera, Key, Archive, Trash2, History
 } from 'lucide-react';
 import { REGION_GROUPS } from '../data/regions';
 
@@ -19,8 +19,13 @@ const Dashboard = () => {
   const { user, token } = useAuth();
   const { timezone, currentDetails } = useTimezone();
   const navigate = useNavigate();
+  const isSupervisor = user?.role === 'SUPERVISOR';
+  const canManageArticles = user && ['EDITOR', 'ADMIN', 'SUPER_ADMIN'].includes(user.role);
 
   const [articles, setArticles] = useState([]);
+  const [auditLogs, setAuditLogs] = useState([]);
+  const [teamCount, setTeamCount] = useState(0);
+  const [sessionCount, setSessionCount] = useState(0);
   const [loading, setLoading] = useState(true);
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedCategory, setSelectedCategory] = useState('ALL');
@@ -51,12 +56,12 @@ const Dashboard = () => {
     }
   };
 
-  // Chargement des articles (API avec fallback automatique vers IMPORTED_ARTICLES)
+  // Chargement complet des articles (tous statuts : publiés, brouillons, soumis, archivés, supprimés) + audit & stats
   const fetchAllPublications = async () => {
     setLoading(true);
     try {
-      const data = await getArticles(null, null, null, token);
-      if (data && Array.isArray(data) && data.length > 0) {
+      const data = await getArticles(null, null, 'ALL', token);
+      if (data && Array.isArray(data)) {
         setArticles(data);
       } else {
         setArticles(IMPORTED_ARTICLES);
@@ -67,11 +72,45 @@ const Dashboard = () => {
     } finally {
       setLoading(false);
     }
+
+    if (user && ['EDITOR', 'ADMIN', 'SUPER_ADMIN', 'SUPERVISOR'].includes(user.role)) {
+      getAllAuditLogs(token).then(logs => {
+        if (Array.isArray(logs)) setAuditLogs(logs);
+      }).catch(() => {});
+    }
+    if (user && ['ADMIN', 'SUPER_ADMIN', 'SUPERVISOR'].includes(user.role)) {
+      getUsers(token).then(u => {
+        if (Array.isArray(u)) setTeamCount(u.length);
+      }).catch(() => {});
+      getUserLoginHistory(token).then(s => {
+        if (Array.isArray(s)) setSessionCount(s.length);
+      }).catch(() => {});
+    }
+  };
+
+  const handleArchiveArticle = async (art) => {
+    if (!window.confirm(`Archiver l'article "${art.title}" ? Il restera visible dans le registre de supervision.`)) return;
+    try {
+      await archiveArticle(art.id, token);
+      fetchAllPublications();
+    } catch (err) {
+      alert(err.message || "Erreur lors de l'archivage.");
+    }
+  };
+
+  const handleSoftDeleteArticle = async (art) => {
+    if (!window.confirm(`Déplacer "${art.title}" vers les articles supprimés ? Il restera consultable dans l'audit des fondateurs.`)) return;
+    try {
+      await deleteArticle(art.id, token);
+      fetchAllPublications();
+    } catch (err) {
+      alert(err.message || "Erreur lors de la suppression.");
+    }
   };
 
   useEffect(() => {
     fetchAllPublications();
-  }, [token]);
+  }, [token, user?.role]);
 
   // Liste dynamique et unique des auteurs/journalistes ayant publié
   const uniqueAuthors = useMemo(() => {
@@ -114,26 +153,30 @@ const Dashboard = () => {
   }, [articles, searchQuery, selectedCategory, selectedAuthor, selectedRegion, selectedStatus]);
 
   // Calcul des métriques globales
+  const publishedCount = articles.filter(a => (a.status || 'PUBLISHED') === 'PUBLISHED').length;
+  const draftCount = articles.filter(a => a.status === 'DRAFT' || a.status === 'SUBMITTED' || a.status === 'REVISION_REQUIRED').length;
+  const archivedOrDeletedCount = articles.filter(a => a.status === 'ARCHIVED' || a.status === 'DELETED').length;
+
   const stats = [
     { 
       label: "Articles au Registre", 
       value: String(articles.length), 
       icon: <FileText size={22} />, 
-      hint: `${articles.filter(a => (a.status || 'PUBLISHED') === 'PUBLISHED').length} publiés`,
+      hint: `${publishedCount} publiés • ${draftCount} brouillons/attente • ${archivedOrDeletedCount} archivés/suppr.`,
       color: 'var(--primary)'
     },
     { 
-      label: "Journalistes / Rédactions", 
-      value: String(uniqueAuthors.length), 
+      label: "Équipe & Journalistes", 
+      value: String(teamCount || uniqueAuthors.length), 
       icon: <Users size={22} />, 
-      hint: "Contributeurs identifiés",
+      hint: sessionCount > 0 ? `${sessionCount} sessions enregistrées` : `${uniqueAuthors.length} auteurs actifs`,
       color: '#10b981'
     },
     { 
-      label: "Podcasts & Émissions", 
-      value: "3 séries", 
-      icon: <PlayCircle size={22} />, 
-      hint: "Life Talk & Culture",
+      label: "Journal d'Audit Éditorial", 
+      value: String(auditLogs.length), 
+      icon: <History size={22} />, 
+      hint: "Actions journalistes & admins tracées",
       color: '#f59e0b'
     },
     { 
@@ -221,25 +264,29 @@ const Dashboard = () => {
         </div>
       </div>
 
-      {/* Raccourcis Modules Administration */}
+      {/* Raccourcis Modules Administration / Supervision */}
       <div style={styles.shortcutsGrid}>
-        <Link to="/admin/journalist" className="glass-card" style={styles.shortcutCard}>
-          <div style={{ ...styles.shortcutIcon, background: 'rgba(216, 180, 254, 0.12)', color: 'var(--primary)' }}>
-            <Edit size={20} />
-          </div>
-          <div>
-            <div style={styles.shortcutTitle}>Espace Journaliste</div>
-            <div style={styles.shortcutDesc}>Rédiger de nouveaux articles & programmer des sorties</div>
-          </div>
-        </Link>
+        {!isSupervisor && (
+          <Link to="/admin/journalist" className="glass-card" style={styles.shortcutCard}>
+            <div style={{ ...styles.shortcutIcon, background: 'rgba(216, 180, 254, 0.12)', color: 'var(--primary)' }}>
+              <Edit size={20} />
+            </div>
+            <div>
+              <div style={styles.shortcutTitle}>Espace Journaliste</div>
+              <div style={styles.shortcutDesc}>Rédiger de nouveaux articles & programmer des sorties</div>
+            </div>
+          </Link>
+        )}
 
         <Link to="/admin/editor" className="glass-card" style={styles.shortcutCard}>
           <div style={{ ...styles.shortcutIcon, background: 'rgba(16, 185, 129, 0.12)', color: '#10b981' }}>
             <CheckCircle2 size={20} />
           </div>
           <div>
-            <div style={styles.shortcutTitle}>Espace Rédacteur en Chef</div>
-            <div style={styles.shortcutDesc}>Modérer, valider ou refuser les soumissions en attente</div>
+            <div style={styles.shortcutTitle}>{isSupervisor ? "Soumissions & Audit Légal" : "Espace Rédacteur en Chef"}</div>
+            <div style={styles.shortcutDesc}>
+              {isSupervisor ? "Consulter les articles soumis et l'historique d'audit (lecture seule)" : "Modérer, valider ou refuser les soumissions en attente"}
+            </div>
           </div>
         </Link>
 
@@ -248,8 +295,10 @@ const Dashboard = () => {
             <UserCheck size={20} />
           </div>
           <div>
-            <div style={styles.shortcutTitle}>Utilisateurs & Rôles</div>
-            <div style={styles.shortcutDesc}>Gérer les agents (Journalistes, Rédacteurs, Admins)</div>
+            <div style={styles.shortcutTitle}>{isSupervisor ? "Comptes & Connexions Agents" : "Utilisateurs & Rôles"}</div>
+            <div style={styles.shortcutDesc}>
+              {isSupervisor ? "Consulter la liste des agents et le journal des connexions" : "Gérer les agents (Journalistes, Rédacteurs, Admins)"}
+            </div>
           </div>
         </Link>
 
@@ -258,8 +307,10 @@ const Dashboard = () => {
             <PlayCircle size={20} />
           </div>
           <div>
-            <div style={styles.shortcutTitle}>Gestion des Podcasts</div>
-            <div style={styles.shortcutDesc}>Uploader des épisodes et gérer les émissions audio</div>
+            <div style={styles.shortcutTitle}>{isSupervisor ? "Suivi des Podcasts" : "Gestion des Podcasts"}</div>
+            <div style={styles.shortcutDesc}>
+              {isSupervisor ? "Consulter les émissions et épisodes audio publiés" : "Uploader des épisodes et gérer les émissions audio"}
+            </div>
           </div>
         </Link>
 
@@ -268,8 +319,10 @@ const Dashboard = () => {
             <Tv size={20} />
           </div>
           <div>
-            <div style={styles.shortcutTitle}>Gestion des Directs TV</div>
-            <div style={styles.shortcutDesc}>Configurer les flux vidéo live et planifier la grille</div>
+            <div style={styles.shortcutTitle}>{isSupervisor ? "Suivi des Directs TV" : "Gestion des Directs TV"}</div>
+            <div style={styles.shortcutDesc}>
+              {isSupervisor ? "Consulter les flux vidéo live et la grille programmée" : "Configurer les flux vidéo live et planifier la grille"}
+            </div>
           </div>
         </Link>
 
@@ -278,10 +331,24 @@ const Dashboard = () => {
             <MessageSquare size={20} />
           </div>
           <div>
-            <div style={styles.shortcutTitle}>Modération Commentaires</div>
-            <div style={styles.shortcutDesc}>Filtrer les messages et avis des téléspectateurs</div>
+            <div style={styles.shortcutTitle}>{isSupervisor ? "Commentaires Signalés" : "Modération Commentaires"}</div>
+            <div style={styles.shortcutDesc}>
+              {isSupervisor ? "Consulter en lecture seule les commentaires signalés" : "Filtrer les messages et avis des téléspectateurs"}
+            </div>
           </div>
         </Link>
+
+        {isSupervisor && (
+          <Link to="/admin/messages" className="glass-card" style={styles.shortcutCard}>
+            <div style={{ ...styles.shortcutIcon, background: 'rgba(229, 169, 60, 0.14)', color: 'var(--primary)' }}>
+              <MessageSquare size={20} />
+            </div>
+            <div>
+              <div style={styles.shortcutTitle}>Remarques & Messagerie Équipe</div>
+              <div style={styles.shortcutDesc}>Transmettre vos remarques ou demandes de corrections aux équipes</div>
+            </div>
+          </Link>
+        )}
       </div>
 
       {/* KPI Cards */}
@@ -330,17 +397,19 @@ const Dashboard = () => {
             </p>
           </div>
 
-          <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-            <button
-              onClick={handleTriggerSocialSync}
-              disabled={socialSyncing}
-              className="btn btn-primary"
-              style={{ display: 'inline-flex', alignItems: 'center', gap: '8px', padding: '8px 16px', fontSize: '13px' }}
-            >
-              <RefreshCw size={14} className={socialSyncing ? "pulse" : ""} />
-              <span>{socialSyncing ? "Synchronisation en cours..." : "Synchroniser YouTube & Flux"}</span>
-            </button>
-          </div>
+          {!isSupervisor && (
+            <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+              <button
+                onClick={handleTriggerSocialSync}
+                disabled={socialSyncing}
+                className="btn btn-primary"
+                style={{ display: 'inline-flex', alignItems: 'center', gap: '8px', padding: '8px 16px', fontSize: '13px' }}
+              >
+                <RefreshCw size={14} className={socialSyncing ? "pulse" : ""} />
+                <span>{socialSyncing ? "Synchronisation en cours..." : "Synchroniser YouTube & Flux"}</span>
+              </button>
+            </div>
+          )}
         </div>
 
         {socialSyncMsg && (
@@ -415,23 +484,25 @@ const Dashboard = () => {
           </div>
         </div>
 
-        {/* Paramètres techniques Webhooks (collapsible & ultra-soigné) */}
-        <details className="social-sync-details">
-          <summary className="social-sync-summary">
-            <Key size={14} style={{ color: 'var(--primary)' }} />
-            <span>Paramètres Techniques & Clés d'Ingestion Webhook</span>
-          </summary>
-          <div className="social-sync-details-content">
-            <div className="social-sync-kv-row">
-              <span className="social-sync-kv-label">URL du Webhook d'ingestion :</span>
-              <code className="social-sync-kv-value">https://lifechannelmedia.com/api/contents/social-sync</code>
+        {/* Paramètres techniques Webhooks (masqués en lecture seule) */}
+        {!isSupervisor && (
+          <details className="social-sync-details">
+            <summary className="social-sync-summary">
+              <Key size={14} style={{ color: 'var(--primary)' }} />
+              <span>Paramètres Techniques & Clés d'Ingestion Webhook</span>
+            </summary>
+            <div className="social-sync-details-content">
+              <div className="social-sync-kv-row">
+                <span className="social-sync-kv-label">URL du Webhook d'ingestion :</span>
+                <code className="social-sync-kv-value">https://lifechannelmedia.com/api/contents/social-sync</code>
+              </div>
+              <div className="social-sync-kv-row">
+                <span className="social-sync-kv-label">Entête d'autorisation :</span>
+                <code className="social-sync-kv-value">X-Social-Sync-Key (configurée sur le serveur)</code>
+              </div>
             </div>
-            <div className="social-sync-kv-row">
-              <span className="social-sync-kv-label">Entête d'autorisation :</span>
-              <code className="social-sync-kv-value">X-Social-Sync-Key: lifechannel_social_sync_secret_2026</code>
-            </div>
-          </div>
-        </details>
+          </details>
+        )}
       </div>
 
       {/* SECTION CENTRALE : Tableau de bord des publications */}
@@ -520,10 +591,29 @@ const Dashboard = () => {
                 ))}
               </select>
             </div>
+            {/* Filtre Statut (Publiés, Brouillons, Soumis, Archivés, Supprimés) */}
+            <div className="dashboard-filter-col">
+              <label className="dashboard-filter-label">
+                <Filter size={13} style={{ color: 'var(--primary)' }} /> Statut de Publication
+              </label>
+              <select
+                value={selectedStatus}
+                onChange={(e) => setSelectedStatus(e.target.value)}
+                className="form-input"
+              >
+                <option value="ALL">Tous les statuts ({articles.length})</option>
+                <option value="PUBLISHED">Publiés ({publishedCount})</option>
+                <option value="DRAFT">Brouillons ({articles.filter(a => a.status === 'DRAFT').length})</option>
+                <option value="SUBMITTED">Soumis / En attente ({articles.filter(a => a.status === 'SUBMITTED').length})</option>
+                <option value="REVISION_REQUIRED">À corriger ({articles.filter(a => a.status === 'REVISION_REQUIRED').length})</option>
+                <option value="ARCHIVED">Archivés ({articles.filter(a => a.status === 'ARCHIVED').length})</option>
+                <option value="DELETED">Supprimés ({articles.filter(a => a.status === 'DELETED').length})</option>
+              </select>
+            </div>
           </div>
 
           {/* Bouton Reset */}
-          {(searchQuery || selectedAuthor !== 'ALL' || selectedCategory !== 'ALL' || selectedRegion !== 'ALL') && (
+          {(searchQuery || selectedAuthor !== 'ALL' || selectedCategory !== 'ALL' || selectedRegion !== 'ALL' || selectedStatus !== 'ALL') && (
             <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: '14px' }}>
               <button 
                 onClick={() => {
@@ -531,6 +621,7 @@ const Dashboard = () => {
                   setSelectedAuthor('ALL');
                   setSelectedCategory('ALL');
                   setSelectedRegion('ALL');
+                  setSelectedStatus('ALL');
                 }}
                 className="btn btn-secondary"
                 style={{ fontSize: '12px', padding: '6px 14px' }}
@@ -650,6 +741,15 @@ const Dashboard = () => {
                         {status === 'DRAFT' && (
                           <span style={styles.statusBadgeDraft}>BROUILLON</span>
                         )}
+                        {status === 'REVISION_REQUIRED' && (
+                          <span style={{ ...styles.statusBadgeDraft, backgroundColor: 'rgba(245, 158, 11, 0.16)', color: '#f59e0b' }}>À CORRIGER</span>
+                        )}
+                        {status === 'ARCHIVED' && (
+                          <span style={{ ...styles.statusBadgeDraft, backgroundColor: 'rgba(148, 163, 184, 0.18)', color: '#cbd5e1' }}>ARCHIVÉ</span>
+                        )}
+                        {status === 'DELETED' && (
+                          <span style={{ ...styles.statusBadgeDraft, backgroundColor: 'rgba(239, 68, 68, 0.18)', color: '#f87171' }}>SUPPRIMÉ</span>
+                        )}
                       </td>
 
                       {/* Actions */}
@@ -659,11 +759,11 @@ const Dashboard = () => {
                             to={`/articles/${art.id}`} 
                             className="btn btn-secondary" 
                             style={styles.actionViewBtn}
-                            title="Consulter l'article côté lecteur"
+                            title="Consulter l'article"
                           >
                             <Eye size={13} /> Lire
                           </Link>
-                          {user?.role !== 'SUPERVISOR' && (
+                          {!isSupervisor && (
                             <Link 
                               to={`/admin/journalist?edit=${art.id}`} 
                               className="btn btn-secondary" 
@@ -672,6 +772,28 @@ const Dashboard = () => {
                             >
                               <Edit size={13} />
                             </Link>
+                          )}
+                          {canManageArticles && status !== 'ARCHIVED' && status !== 'DELETED' && (
+                            <button
+                              type="button"
+                              onClick={() => handleArchiveArticle(art)}
+                              className="btn btn-secondary"
+                              style={styles.actionEditBtn}
+                              title="Archiver cet article"
+                            >
+                              <Archive size={13} />
+                            </button>
+                          )}
+                          {canManageArticles && status !== 'DELETED' && (
+                            <button
+                              type="button"
+                              onClick={() => handleSoftDeleteArticle(art)}
+                              className="btn btn-secondary"
+                              style={{ ...styles.actionEditBtn, color: '#ef4444' }}
+                              title="Supprimer (archivé dans l'audit)"
+                            >
+                              <Trash2 size={13} />
+                            </button>
                           )}
                         </div>
                       </td>
@@ -684,6 +806,80 @@ const Dashboard = () => {
         )}
       </div>
 
+      {/* JOURNAL D'AUDIT DES ACTIONS (JOURNALISTES & ADMINISTRATEURS) */}
+      {(user && ['EDITOR', 'ADMIN', 'SUPER_ADMIN', 'SUPERVISOR'].includes(user.role)) && (
+        <div className="glass-card" style={{ ...styles.tableCard, marginTop: '24px' }}>
+          <div style={styles.tableCardHeader}>
+            <div>
+              <h2 style={styles.tableCardTitle}>
+                <History size={20} style={{ color: 'var(--primary)', marginRight: '8px' }} />
+                Journal d'Audit des Actions Éditoriales ({auditLogs.length})
+              </h2>
+              <p style={styles.tableCardSubtitle}>
+                Historique inaltérable des créations, publications, modifications, relectures, archivages et suppressions effectués par les journalistes et administrateurs.
+              </p>
+            </div>
+          </div>
+
+          {auditLogs.length === 0 ? (
+            <p style={{ color: 'var(--text-muted)', fontSize: '13px', padding: '16px 0' }}>
+              Aucune action d'audit enregistrée pour le moment.
+            </p>
+          ) : (
+            <div style={styles.tableResponsiveWrapper}>
+              <table style={styles.table}>
+                <thead>
+                  <tr style={styles.tableHeadRow}>
+                    <th style={styles.th}>Date & Heure</th>
+                    <th style={styles.th}>Acteur (Journaliste / Admin)</th>
+                    <th style={styles.th}>Action</th>
+                    <th style={styles.th}>Article concerné</th>
+                    <th style={styles.th}>Adresse IP</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {auditLogs.slice(0, 30).map((log) => (
+                    <tr key={log.id} style={styles.tableBodyRow}>
+                      <td style={styles.td}>
+                        {formatRdcDateTime(log.timestamp, timezone)}
+                      </td>
+                      <td style={styles.td}>
+                        <strong>{log.authorUsername || 'Système'}</strong>
+                      </td>
+                      <td style={styles.td}>
+                        <span style={{
+                          padding: '3px 8px',
+                          borderRadius: '6px',
+                          fontSize: '11px',
+                          fontWeight: '700',
+                          background: log.action === 'DELETE' ? 'rgba(239,68,68,0.16)' : log.action === 'ARCHIVE' ? 'rgba(148,163,184,0.18)' : 'rgba(229,169,60,0.14)',
+                          color: log.action === 'DELETE' ? '#f87171' : log.action === 'ARCHIVE' ? '#cbd5e1' : 'var(--primary)'
+                        }}>
+                          {log.action}
+                        </span>
+                      </td>
+                      <td style={styles.td}>
+                        <Link to={`/articles/${log.articleId}`} style={{ color: 'var(--text-main)', fontWeight: '600', textDecoration: 'none' }}>
+                          #{log.articleId} — {log.articleTitle || 'Article'}
+                        </Link>
+                        {log.rejectionReason && (
+                          <div style={{ fontSize: '12px', color: '#f59e0b', marginTop: '3px' }}>
+                            Motif : {log.rejectionReason}
+                          </div>
+                        )}
+                      </td>
+                      <td style={styles.td}>
+                        <code style={{ fontSize: '12px', color: 'var(--text-secondary)' }}>{log.ipAddress || '-'}</code>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </div>
+      )}
+
       {/* Raccourcis Direct & Podcasts rapides pour supervision */}
       <div style={styles.dualSection}>
         <div className="glass-card" style={styles.halfCard}>
@@ -695,11 +891,13 @@ const Dashboard = () => {
             </div>
           </div>
           <p style={{ fontSize: '13px', color: 'var(--text-secondary)', lineHeight: '1.5', margin: '14px 0' }}>
-            Le direct permet aux téléspectateurs de suivre les éditions spéciales de LIFE CHANNEL TV. Vous pouvez configurer l'URL du flux ou planifier les prochaines émissions.
+            {isSupervisor
+              ? "Consultez la programmation des directs TV et vérifiez les diffusions en cours en lecture seule."
+              : "Le direct permet aux téléspectateurs de suivre les éditions spéciales de LIFE CHANNEL TV. Vous pouvez configurer l'URL du flux ou planifier les prochaines émissions."}
           </p>
           <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap' }}>
             <Link to="/admin/lives" className="btn btn-primary" style={{ fontSize: '12px', padding: '6px 14px' }}>
-              Configurer le Direct
+              {isSupervisor ? "Consulter la Grille Direct" : "Configurer le Direct"}
             </Link>
             <Link to="/live" className="btn btn-secondary" style={{ fontSize: '12px', padding: '6px 14px' }}>
               <ExternalLink size={13} /> Voir la page Direct
@@ -712,15 +910,17 @@ const Dashboard = () => {
             <PlayCircle size={20} style={{ color: '#f59e0b' }} />
             <div>
               <h3 style={styles.halfCardTitle}>Supervision Podcasts & Émissions Audio</h3>
-              <p style={styles.halfCardSubtitle}>Gestion des séries, chroniques et épisodes à la demande</p>
+              <p style={styles.halfCardSubtitle}>Consultation des séries, chroniques et épisodes à la demande</p>
             </div>
           </div>
           <p style={{ fontSize: '13px', color: 'var(--text-secondary)', lineHeight: '1.5', margin: '14px 0' }}>
-            Les podcasts audio permettent aux auditeurs congolais d'écouter les émissions avec une faible consommation de données. Téléchargez de nouveaux fichiers MP3.
+            {isSupervisor
+              ? "Consultez l'ensemble des émissions et épisodes audio disponibles sur la plateforme en lecture seule."
+              : "Les podcasts audio permettent aux auditeurs congolais d'écouter les émissions avec une faible consommation de données. Téléchargez de nouveaux fichiers MP3."}
           </p>
           <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap' }}>
             <Link to="/admin/podcasts" className="btn btn-primary" style={{ fontSize: '12px', padding: '6px 14px' }}>
-              Gérer les Épisodes
+              {isSupervisor ? "Consulter les Épisodes" : "Gérer les Épisodes"}
             </Link>
             <Link to="/podcasts" className="btn btn-secondary" style={{ fontSize: '12px', padding: '6px 14px' }}>
               <ExternalLink size={13} /> Voir les Podcasts

@@ -5,6 +5,7 @@ import { Shield, UserPlus, Trash2, Power, UserCheck, AlertCircle, CheckCircle, S
 
 const ManageUsers = () => {
   const { token, user: currentUser } = useAuth();
+  const isReadOnly = currentUser?.role === 'SUPERVISOR';
   
   const [users, setUsers] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -175,19 +176,23 @@ const ManageUsers = () => {
     <div className="container animate-fade-in admin-page-container">
       <div className="admin-page-header">
         <div>
-          <h1 style={styles.title}>Gestion des Rôles & Comptes</h1>
+          <h1 style={styles.title}>{isReadOnly ? "Supervision des Comptes & Connexions (Lecture seule)" : "Gestion des Rôles & Comptes"}</h1>
           <p style={styles.subtitle}>
-            Activez les comptes des journalistes/rédacteurs pré-inscrits et gérez les autorisations de rôles.
+            {isReadOnly
+              ? "Vue en lecture seule (Fondateur / Superviseur) des comptes agents, rôles et historique complet des connexions."
+              : "Activez les comptes des journalistes/rédacteurs pré-inscrits et gérez les autorisations de rôles."}
           </p>
         </div>
-        <button 
-          onClick={() => setShowForm(!showForm)} 
-          className={`btn ${showForm ? "btn-secondary" : "btn-primary"}`}
-          style={styles.addBtn}
-        >
-          {showForm ? <X size={18} /> : <UserPlus size={18} />}
-          <span>{showForm ? "Annuler" : "Créer/Pré-créer un agent"}</span>
-        </button>
+        {!isReadOnly && (
+          <button 
+            onClick={() => setShowForm(!showForm)} 
+            className={`btn ${showForm ? "btn-secondary" : "btn-primary"}`}
+            style={styles.addBtn}
+          >
+            {showForm ? <X size={18} /> : <UserPlus size={18} />}
+            <span>{showForm ? "Annuler" : "Créer/Pré-créer un agent"}</span>
+          </button>
+        )}
       </div>
 
       {/* Messages */}
@@ -204,7 +209,7 @@ const ManageUsers = () => {
       )}
 
       {/* Formulaire de création / pré-inscription */}
-      {showForm && (
+      {showForm && !isReadOnly && (
         <form onSubmit={handleCreateUser} className="glass-card animate-fade-in admin-form-card">
           <h3 style={styles.formTitle}>Créer / Pré-inscrire un agent</h3>
           <p style={styles.formSubtitle}>
@@ -257,7 +262,9 @@ const ManageUsers = () => {
                 style={{ appearance: 'auto' }}
               >
                 {rolesList.map((r) => (
-                  <option key={r} value={r}>{r}</option>
+                  <option key={r} value={r}>
+                    {r === 'SUPERVISOR' ? 'SUPERVISOR (Fondateur / Lecture seule)' : r}
+                  </option>
                 ))}
               </select>
             </div>
@@ -365,7 +372,7 @@ const ManageUsers = () => {
                   <th style={styles.th}>Adresse Email</th>
                   <th style={styles.th}>Statut d'Activation</th>
                   <th style={styles.th}>Rôle Assigné</th>
-                  <th style={{ ...styles.th, textAlign: 'right' }}>Actions</th>
+                  {!isReadOnly && <th style={{ ...styles.th, textAlign: 'right' }}>Actions</th>}
                 </tr>
               </thead>
               <tbody>
@@ -403,69 +410,81 @@ const ManageUsers = () => {
                         ) : (
                           <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
                             <span style={styles.statusPendingBadge}><ShieldAlert size={12} /> En attente</span>
-                            <button
-                              type="button"
-                              onClick={() => handleToggleActivation(u)}
-                              style={{
-                                background: '#10b981',
-                                color: '#ffffff',
-                                border: 'none',
-                                borderRadius: '6px',
-                                padding: '4px 10px',
-                                fontSize: '11px',
-                                fontWeight: 'bold',
-                                cursor: 'pointer',
-                                display: 'inline-flex',
-                                alignItems: 'center',
-                                gap: '4px'
-                              }}
-                              title="Valider l'accréditation du journaliste"
-                            >
-                              <CheckCircle size={12} /> Approuver
-                            </button>
+                            {!isReadOnly && (
+                              <button
+                                type="button"
+                                onClick={() => handleToggleActivation(u)}
+                                style={{
+                                  background: '#10b981',
+                                  color: '#ffffff',
+                                  border: 'none',
+                                  borderRadius: '6px',
+                                  padding: '4px 10px',
+                                  fontSize: '11px',
+                                  fontWeight: 'bold',
+                                  cursor: 'pointer',
+                                  display: 'inline-flex',
+                                  alignItems: 'center',
+                                  gap: '4px'
+                                }}
+                                title="Valider l'accréditation du journaliste"
+                              >
+                                <CheckCircle size={12} /> Approuver
+                              </button>
+                            )}
                           </div>
                         )}
                       </td>
                       <td style={styles.td}>
-                        <select
-                          value={u.role}
-                          onChange={(e) => handleRoleChange(u.id, u.username, e.target.value)}
-                          className="form-input"
-                          style={styles.roleSelect}
-                          disabled={isSelf}
-                        >
-                          {rolesList.map(r => (
-                            <option key={r} value={r}>{r}</option>
-                          ))}
-                        </select>
-                      </td>
-                      <td style={{ ...styles.td, textAlign: 'right' }}>
-                        <div style={styles.actions}>
-                          <button
-                            onClick={() => handleToggleActivation(u)}
-                            style={{
-                              ...styles.actionBtn,
-                              color: u.active ? 'var(--error)' : 'var(--accent)'
-                            }}
-                            title={u.active ? "Désactiver le compte" : "Activer et valider"}
+                        {isReadOnly ? (
+                          <span style={{ fontSize: '12px', padding: '4px 10px', borderRadius: '6px', background: 'rgba(229,169,60,0.12)', color: 'var(--primary)', fontWeight: '700' }}>
+                            {u.role === 'SUPERVISOR' ? 'SUPERVISOR (Fondateur)' : u.role}
+                          </span>
+                        ) : (
+                          <select
+                            value={u.role}
+                            onChange={(e) => handleRoleChange(u.id, u.username, e.target.value)}
+                            className="form-input"
+                            style={styles.roleSelect}
                             disabled={isSelf}
                           >
-                            <Power size={16} />
-                          </button>
-                          <button
-                            onClick={() => handleDeleteUser(u)}
-                            style={{
-                              ...styles.actionBtn,
-                              color: 'var(--error)',
-                              opacity: isSelf ? 0.3 : 1
-                            }}
-                            title="Supprimer le compte"
-                            disabled={isSelf}
-                          >
-                            <Trash2 size={16} />
-                          </button>
-                        </div>
+                            {rolesList.map(r => (
+                              <option key={r} value={r}>
+                                {r === 'SUPERVISOR' ? 'SUPERVISOR (Fondateur / Lecture seule)' : r}
+                              </option>
+                            ))}
+                          </select>
+                        )}
                       </td>
+                      {!isReadOnly && (
+                        <td style={{ ...styles.td, textAlign: 'right' }}>
+                          <div style={styles.actions}>
+                            <button
+                              onClick={() => handleToggleActivation(u)}
+                              style={{
+                                ...styles.actionBtn,
+                                color: u.active ? 'var(--error)' : 'var(--accent)'
+                              }}
+                              title={u.active ? "Désactiver le compte" : "Activer et valider"}
+                              disabled={isSelf}
+                            >
+                              <Power size={16} />
+                            </button>
+                            <button
+                              onClick={() => handleDeleteUser(u)}
+                              style={{
+                                ...styles.actionBtn,
+                                color: 'var(--error)',
+                                opacity: isSelf ? 0.3 : 1
+                              }}
+                              title="Supprimer le compte"
+                              disabled={isSelf}
+                            >
+                              <Trash2 size={16} />
+                            </button>
+                          </div>
+                        </td>
+                      )}
                     </tr>
                   );
                 })}

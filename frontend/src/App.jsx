@@ -108,7 +108,7 @@ const AppLayout = () => {
             <Route 
               path="/admin/journalist" 
               element={
-                <ProtectedRoute allowedRoles={['JOURNALIST', 'EDITOR', 'ADMIN', 'SUPER_ADMIN', 'SUPERVISOR']}>
+                <ProtectedRoute allowedRoles={['JOURNALIST', 'EDITOR', 'ADMIN', 'SUPER_ADMIN']}>
                   <JournalistSpace />
                 </ProtectedRoute>
               } 
@@ -132,7 +132,7 @@ const AppLayout = () => {
             <Route 
               path="/admin/comments" 
               element={
-                <ProtectedRoute allowedRoles={['EDITOR', 'ADMIN', 'SUPER_ADMIN']}>
+                <ProtectedRoute allowedRoles={['EDITOR', 'ADMIN', 'SUPER_ADMIN', 'SUPERVISOR']}>
                   <CommentModeration />
                 </ProtectedRoute>
               } 
@@ -164,7 +164,7 @@ const AppLayout = () => {
             <Route 
               path="/admin/users" 
               element={
-                <ProtectedRoute allowedRoles={['ADMIN', 'SUPER_ADMIN']}>
+                <ProtectedRoute allowedRoles={['ADMIN', 'SUPER_ADMIN', 'SUPERVISOR']}>
                   <ManageUsers />
                 </ProtectedRoute>
               } 

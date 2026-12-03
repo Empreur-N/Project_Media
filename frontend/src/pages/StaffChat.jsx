@@ -155,7 +155,7 @@ const StaffChat = () => {
     switch (role) {
       case 'SUPER_ADMIN': return 'Super Administrateur';
       case 'ADMIN': return 'Administration';
-      case 'SUPERVISOR': return 'Direction';
+      case 'SUPERVISOR': return 'Fondateur / Direction';
       case 'EDITOR': return 'Rédacteur en Chef';
       case 'JOURNALIST': return 'Journaliste';
       default: return role || 'Collaborateur';
@@ -299,8 +299,8 @@ const StaffChat = () => {
                         </span>
                       )}
 
-                      {/* Résolution pour directeurs / admins */}
-                      {(user?.role === 'ADMIN' || user?.role === 'SUPER_ADMIN' || user?.role === 'SUPERVISOR') && (
+                      {/* Résolution réservée aux administrateurs */}
+                      {(user?.role === 'ADMIN' || user?.role === 'SUPER_ADMIN') && (
                         <button 
                           onClick={() => handleToggleResolve(msg.id)} 
                           style={styles.resolveToggleBtn}
@@ -407,7 +407,7 @@ const StaffChat = () => {
                         />
 
                         <div style={styles.replyToolbar}>
-                          {(user?.role === 'ADMIN' || user?.role === 'SUPER_ADMIN' || user?.role === 'SUPERVISOR') && !msg.isResolved && (
+                          {(user?.role === 'ADMIN' || user?.role === 'SUPER_ADMIN') && !msg.isResolved && (
                             <label style={styles.resolveCheckboxLabel}>
                               <input
                                 type="checkbox"

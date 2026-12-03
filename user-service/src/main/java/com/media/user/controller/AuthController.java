@@ -607,9 +607,9 @@ public class AuthController {
 
     // --- Endpoints d'administration (Jakob Nielsen & Africanews Access Control) ---
 
-    // Récupérer la liste complète des utilisateurs (Admin seul)
+    // Récupérer la liste complète des utilisateurs (Admin et Fondateurs / Superviseurs en lecture seule)
     @GetMapping("/users")
-    @PreAuthorize("hasRole('ADMIN') or hasRole('SUPER_ADMIN')")
+    @PreAuthorize("hasRole('ADMIN') or hasRole('SUPER_ADMIN') or hasRole('SUPERVISOR')")
     public ResponseEntity<List<User>> getAllUsers() {
         return ResponseEntity.ok(userRepository.findAll());
     }

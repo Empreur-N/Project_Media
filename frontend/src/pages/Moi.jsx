@@ -309,46 +309,87 @@ const Moi = () => {
         </button>
       </div>
 
-      {/* 5. Bloc 3 : Section Essentielle Espace Journaliste & Rédaction */}
+      {/* 5. Bloc 3 : Section Essentielle Espace Journaliste, Supervision & Rédaction */}
       <div className="moi-menu-group">
-        <Link 
-          to={user && ['JOURNALIST', 'EDITOR', 'ADMIN', 'SUPER_ADMIN'].includes(user.role) ? "/admin/journalist" : "/login"} 
-          className="moi-menu-item"
-        >
-          <div className="moi-menu-left">
-            <div className="moi-menu-icon">
-              <EditorialIcon />
-            </div>
-            <div>
-              <div className="moi-menu-label">Espace Journaliste & Rédaction</div>
-              <div className="moi-menu-sublabel">Publication d'articles, reportages et vidéos</div>
-            </div>
-          </div>
-          <div className="moi-menu-right">
-            <ChevronRight size={20} className="moi-chevron" />
-          </div>
-        </Link>
+        {user?.role === 'SUPERVISOR' ? (
+          <>
+            <Link to="/admin" className="moi-menu-item">
+              <div className="moi-menu-left">
+                <div className="moi-menu-icon">
+                  <EditorialIcon />
+                </div>
+                <div>
+                  <div className="moi-menu-label">Cockpit Fondateur (Lecture seule)</div>
+                  <div className="moi-menu-sublabel">Articles, brouillons, archives, statistiques et audit</div>
+                </div>
+              </div>
+              <div className="moi-menu-right">
+                <ChevronRight size={20} className="moi-chevron" />
+              </div>
+            </Link>
 
-        <Link 
-          to={user && ['JOURNALIST', 'EDITOR', 'ADMIN', 'SUPER_ADMIN', 'SUPERVISOR'].includes(user.role) ? "/admin/lives" : "/login"} 
-          className="moi-menu-item"
-        >
-          <div className="moi-menu-left">
-            <div className="moi-menu-icon">
-              <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#ef4444" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                <circle cx="12" cy="12" r="2" />
-                <path d="M16.24 7.76a6 6 0 0 1 0 8.49m-8.48-.01a6 6 0 0 1 0-8.49m11.31-2.82a10 10 0 0 1 0 14.14m-14.14 0a10 10 0 0 1 0-14.14" />
-              </svg>
-            </div>
-            <div>
-              <div className="moi-menu-label">Programmer un Direct / Live</div>
-              <div className="moi-menu-sublabel">Planifier et piloter les flux TV & Radio en direct</div>
-            </div>
-          </div>
-          <div className="moi-menu-right">
-            <ChevronRight size={20} className="moi-chevron" />
-          </div>
-        </Link>
+            <Link to="/admin/users" className="moi-menu-item">
+              <div className="moi-menu-left">
+                <div className="moi-menu-icon">
+                  <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="var(--primary)" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                    <path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2" />
+                    <circle cx="9" cy="7" r="4" />
+                    <path d="M22 21v-2a4 4 0 0 0-3-3.87" />
+                    <path d="M16 3.13a4 4 0 0 1 0 7.75" />
+                  </svg>
+                </div>
+                <div>
+                  <div className="moi-menu-label">Comptes & Connexions Agents</div>
+                  <div className="moi-menu-sublabel">Suivi en lecture seule des équipes et sessions</div>
+                </div>
+              </div>
+              <div className="moi-menu-right">
+                <ChevronRight size={20} className="moi-chevron" />
+              </div>
+            </Link>
+          </>
+        ) : (
+          <>
+            <Link 
+              to={user && ['JOURNALIST', 'EDITOR', 'ADMIN', 'SUPER_ADMIN'].includes(user.role) ? "/admin/journalist" : "/login"} 
+              className="moi-menu-item"
+            >
+              <div className="moi-menu-left">
+                <div className="moi-menu-icon">
+                  <EditorialIcon />
+                </div>
+                <div>
+                  <div className="moi-menu-label">Espace Journaliste & Rédaction</div>
+                  <div className="moi-menu-sublabel">Publication d'articles, reportages et vidéos</div>
+                </div>
+              </div>
+              <div className="moi-menu-right">
+                <ChevronRight size={20} className="moi-chevron" />
+              </div>
+            </Link>
+
+            <Link 
+              to={user && ['JOURNALIST', 'EDITOR', 'ADMIN', 'SUPER_ADMIN'].includes(user.role) ? "/admin/lives" : "/login"} 
+              className="moi-menu-item"
+            >
+              <div className="moi-menu-left">
+                <div className="moi-menu-icon">
+                  <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#ef4444" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                    <circle cx="12" cy="12" r="2" />
+                    <path d="M16.24 7.76a6 6 0 0 1 0 8.49m-8.48-.01a6 6 0 0 1 0-8.49m11.31-2.82a10 10 0 0 1 0 14.14m-14.14 0a10 10 0 0 1 0-14.14" />
+                  </svg>
+                </div>
+                <div>
+                  <div className="moi-menu-label">Programmer un Direct / Live</div>
+                  <div className="moi-menu-sublabel">Planifier et piloter les flux TV & Radio en direct</div>
+                </div>
+              </div>
+              <div className="moi-menu-right">
+                <ChevronRight size={20} className="moi-chevron" />
+              </div>
+            </Link>
+          </>
+        )}
 
         <Link 
           to={user && ['JOURNALIST', 'EDITOR', 'ADMIN', 'SUPER_ADMIN', 'SUPERVISOR'].includes(user.role) ? "/admin/messages" : "/login"} 
@@ -359,8 +400,8 @@ const Moi = () => {
               <MessageIcon />
             </div>
             <div>
-              <div className="moi-menu-label">Messagerie & Signalements</div>
-              <div className="moi-menu-sublabel">Échanges en direct avec la Direction</div>
+              <div className="moi-menu-label">Messagerie & Remarques Équipe</div>
+              <div className="moi-menu-sublabel">Échanges, remarques et demandes de corrections</div>
             </div>
           </div>
           <div className="moi-menu-right">

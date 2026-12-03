@@ -37,9 +37,12 @@ public class SecurityRateLimitFilter implements GlobalFilter, Ordered {
     public static final String HEADER_AUTH_USER = "X-Auth-User";
     public static final String HEADER_AUTH_ROLE = "X-Auth-Role";
 
-    private static final Set<String> ADMIN_ROLES = Set.of("ADMIN", "SUPER_ADMIN", "SUPERVISOR");
-    private static final Set<String> EDITOR_ROLES = Set.of("EDITOR", "ADMIN", "SUPER_ADMIN", "SUPERVISOR");
-    private static final Set<String> STAFF_ROLES = Set.of("JOURNALIST", "EDITOR", "ADMIN", "SUPER_ADMIN", "SUPERVISOR");
+    private static final Set<String> ADMIN_WRITE_ROLES = Set.of("ADMIN", "SUPER_ADMIN");
+    private static final Set<String> ADMIN_READ_ROLES = Set.of("ADMIN", "SUPER_ADMIN", "SUPERVISOR");
+    private static final Set<String> EDITOR_WRITE_ROLES = Set.of("EDITOR", "ADMIN", "SUPER_ADMIN");
+    private static final Set<String> EDITOR_READ_ROLES = Set.of("EDITOR", "ADMIN", "SUPER_ADMIN", "SUPERVISOR");
+    private static final Set<String> STAFF_WRITE_ROLES = Set.of("JOURNALIST", "EDITOR", "ADMIN", "SUPER_ADMIN");
+    private static final Set<String> STAFF_READ_ROLES = Set.of("JOURNALIST", "EDITOR", "ADMIN", "SUPER_ADMIN", "SUPERVISOR");
 
     private final byte[] jwtSecretBytes;
     private final ObjectMapper objectMapper = new ObjectMapper();
@@ -84,6 +87,24 @@ public class SecurityRateLimitFilter implements GlobalFilter, Ordered {
         JwtClaims claims = (token != null) ? verifyJwt(token) : null;
 
         // 3. Enforce Role-Based Access Control (OWASP Broken Access Control)
+        // Strict Read-Only enforcement for SUPERVISOR (Fondateurs / Superviseurs)
+        if (claims != null && "SUPERVISOR".equals(claims.role)
+                && !HttpMethod.GET.equals(method) && !HttpMethod.HEAD.equals(method)) {
+            boolean allowedSupervisorPost = HttpMethod.POST.equals(method) && (
+                    path.equals("/api/auth/logout")
+                    || path.equals("/api/analytics/track")
+                    || path.equals("/api/notifications/messages")
+                    || path.matches("^/api/notifications/messages/[^/]+/replies$")
+            );
+            boolean allowedSupervisorPut = HttpMethod.PUT.equals(method)
+                    && path.matches("^/api/notifications/[^/]+/read$");
+
+            if (!allowedSupervisorPost && !allowedSupervisorPut) {
+                return writeJsonError(exchange, HttpStatus.FORBIDDEN,
+                        "Mode Lecture Seule (Fondateur / Superviseur) : aucune action de publication, modification ou suppression n'est autorisée pour ce compte.", 0);
+            }
+        }
+
         AccessRequirement req = resolveAccessRequirement(method, path, request);
         if (req.requiresAuth) {
             if (claims == null) {
@@ -127,8 +148,12 @@ public class SecurityRateLimitFilter implements GlobalFilter, Ordered {
             if (path.equals("/api/users/me") || path.equals("/api/users/profile")) {
                 return AccessRequirement.AUTHENTICATED;
             }
-            // /api/users, /api/users/login-history, /api/users/{id}/activate, /role, DELETE
-            return AccessRequirement.roles(ADMIN_ROLES);
+            if (isGet) {
+                // GET /api/users, GET /api/users/login-history -> Admin & Fondateurs (Lecture seule)
+                return AccessRequirement.roles(ADMIN_READ_ROLES);
+            }
+            // PUT /api/users/{id}/activate, /role, DELETE -> Admin uniquement
+            return AccessRequirement.roles(ADMIN_WRITE_ROLES);
         }
 
         // Content service
@@ -138,26 +163,26 @@ public class SecurityRateLimitFilter implements GlobalFilter, Ordered {
                 return AccessRequirement.PUBLIC;
             }
             if (path.equals("/api/contents/audit") || path.matches("^/api/contents/articles/[^/]+/audit$")) {
-                return AccessRequirement.roles(EDITOR_ROLES);
+                return AccessRequirement.roles(EDITOR_READ_ROLES);
             }
             if (path.startsWith("/api/contents/social-sync")) {
-                return AccessRequirement.roles(EDITOR_ROLES);
+                return AccessRequirement.roles(EDITOR_WRITE_ROLES);
             }
             if (path.matches("^/api/contents/articles/[^/]+/review$")) {
-                return AccessRequirement.roles(EDITOR_ROLES);
+                return AccessRequirement.roles(EDITOR_WRITE_ROLES);
             }
             if (path.startsWith("/api/contents/articles/author/")) {
-                return AccessRequirement.roles(STAFF_ROLES);
+                return AccessRequirement.roles(STAFF_READ_ROLES);
             }
             if (isGet && (path.equals("/api/contents/articles") || path.matches("^/api/contents/articles/[^/]+$"))) {
                 String statusParam = request.getQueryParams().getFirst("status");
                 if (statusParam != null && !statusParam.isBlank() && !"PUBLISHED".equalsIgnoreCase(statusParam)) {
-                    return AccessRequirement.roles(STAFF_ROLES);
+                    return AccessRequirement.roles(STAFF_READ_ROLES);
                 }
                 return AccessRequirement.PUBLIC;
             }
-            // POST /articles, PUT /articles/{id}, POST /publish, POST /submit, DELETE
-            return AccessRequirement.roles(STAFF_ROLES);
+            // POST /articles, PUT /articles/{id}, POST /publish, POST /submit, PUT /archive, DELETE
+            return AccessRequirement.roles(STAFF_WRITE_ROLES);
         }
 
         // Media service
@@ -165,7 +190,7 @@ public class SecurityRateLimitFilter implements GlobalFilter, Ordered {
             if (isGet) {
                 return AccessRequirement.PUBLIC;
             }
-            // POST /api/medias/upload requires valid authenticated user
+            // POST /api/medias/upload requires valid authenticated user (non-SUPERVISOR)
             return AccessRequirement.AUTHENTICATED;
         }
 
@@ -177,8 +202,11 @@ public class SecurityRateLimitFilter implements GlobalFilter, Ordered {
             if (isPost && (path.matches("^/api/comments/[^/]+/like$") || path.matches("^/api/comments/[^/]+/flag$"))) {
                 return AccessRequirement.PUBLIC;
             }
-            if (path.equals("/api/comments/moderation") || path.matches("^/api/comments/[^/]+/moderate$")) {
-                return AccessRequirement.roles(EDITOR_ROLES);
+            if (path.equals("/api/comments/moderation")) {
+                return AccessRequirement.roles(EDITOR_READ_ROLES);
+            }
+            if (path.matches("^/api/comments/[^/]+/moderate$")) {
+                return AccessRequirement.roles(EDITOR_WRITE_ROLES);
             }
             // POST /api/comments and DELETE /api/comments/{id}
             return AccessRequirement.AUTHENTICATED;
@@ -189,7 +217,7 @@ public class SecurityRateLimitFilter implements GlobalFilter, Ordered {
             if (isGet) {
                 return AccessRequirement.PUBLIC;
             }
-            return AccessRequirement.roles(STAFF_ROLES);
+            return AccessRequirement.roles(STAFF_WRITE_ROLES);
         }
 
         // Podcast service
@@ -197,19 +225,19 @@ public class SecurityRateLimitFilter implements GlobalFilter, Ordered {
             if (isGet) {
                 return AccessRequirement.PUBLIC;
             }
-            return AccessRequirement.roles(EDITOR_ROLES);
+            return AccessRequirement.roles(EDITOR_WRITE_ROLES);
         }
 
         // Notification & Internal Messaging service
         if (path.startsWith("/api/notifications")) {
             if (path.startsWith("/api/notifications/messages") || path.startsWith("/api/notifications/internal")) {
                 if (isPut && path.endsWith("/resolve")) {
-                    return AccessRequirement.roles(EDITOR_ROLES);
+                    return AccessRequirement.roles(EDITOR_WRITE_ROLES);
                 }
-                return AccessRequirement.roles(STAFF_ROLES);
+                return AccessRequirement.roles(STAFF_READ_ROLES);
             }
             if (isPost && (path.equals("/api/notifications/breaking") || path.equals("/api/notifications/broadcast"))) {
-                return AccessRequirement.roles(EDITOR_ROLES);
+                return AccessRequirement.roles(EDITOR_WRITE_ROLES);
             }
             if (isGet && path.equals("/api/notifications/stream")) {
                 return AccessRequirement.PUBLIC;
@@ -229,8 +257,12 @@ public class SecurityRateLimitFilter implements GlobalFilter, Ordered {
             if (isPost && path.equals("/api/ads/payments/initiate")) {
                 return AccessRequirement.AUTHENTICATED;
             }
-            // GET /api/ads, POST /api/ads, GET /api/ads/payments, POST /api/ads/payments/{id}/confirm -> Admin uniquement
-            return AccessRequirement.roles(ADMIN_ROLES);
+            if (isGet) {
+                // GET /api/ads, GET /api/ads/payments -> Admin & Fondateurs (Lecture seule)
+                return AccessRequirement.roles(ADMIN_READ_ROLES);
+            }
+            // POST /api/ads, POST /api/ads/payments/{id}/confirm -> Admin uniquement
+            return AccessRequirement.roles(ADMIN_WRITE_ROLES);
         }
 
         // Search service
@@ -238,7 +270,7 @@ public class SecurityRateLimitFilter implements GlobalFilter, Ordered {
             if (isGet) {
                 return AccessRequirement.PUBLIC;
             }
-            return AccessRequirement.roles(ADMIN_ROLES);
+            return AccessRequirement.roles(ADMIN_WRITE_ROLES);
         }
 
         // Analytics service

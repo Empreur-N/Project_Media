@@ -44,13 +44,25 @@ public class ArticleController {
         this.articleService = articleService;
     }
 
-    // Récupérer les articles (Public : affiche uniquement les PUBLISHED. Rôle interne : possibilité de filtrer par statut)
+    // Récupérer les articles (Public : affiche uniquement les PUBLISHED. Rôle interne : possibilité de filtrer par statut ou status=ALL)
     @GetMapping("/articles")
     public ResponseEntity<List<Article>> getArticles(
             @RequestParam(required = false) String category,
             @RequestParam(required = false) String region,
-            @RequestParam(required = false) ArticleStatus status) {
-        return ResponseEntity.ok(articleService.getArticles(category, region, status));
+            @RequestParam(required = false) String status,
+            @RequestHeader(value = "X-Auth-Role", required = false) String authRole) {
+        if ("ALL".equalsIgnoreCase(status) && canReadAllEditorialContent(authRole)) {
+            return ResponseEntity.ok(articleService.getAllArticlesAllStatuses(category, region));
+        }
+        ArticleStatus parsedStatus = null;
+        if (status != null && !status.isBlank() && !"ALL".equalsIgnoreCase(status)) {
+            try {
+                parsedStatus = ArticleStatus.valueOf(status.trim().toUpperCase());
+            } catch (IllegalArgumentException ignored) {
+                parsedStatus = ArticleStatus.PUBLISHED;
+            }
+        }
+        return ResponseEntity.ok(articleService.getArticles(category, region, parsedStatus));
     }
 
     // Récupérer un article par ID
@@ -64,13 +76,24 @@ public class ArticleController {
         return ResponseEntity.ok(article);
     }
 
+    private boolean isSupervisorRole(String role) {
+        return role != null && role.trim().equalsIgnoreCase("SUPERVISOR");
+    }
+
+    private boolean canReadAllEditorialContent(String role) {
+        if (role == null) return false;
+        String r = role.trim().toUpperCase();
+        return r.equals("JOURNALIST") || r.equals("EDITOR") || r.equals("ADMIN") || r.equals("SUPER_ADMIN") || r.equals("SUPERVISOR");
+    }
+
     private boolean isElevatedEditorialRole(String role) {
         if (role == null) return false;
-        String r = role.toUpperCase();
-        return r.equals("EDITOR") || r.equals("ADMIN") || r.equals("SUPER_ADMIN") || r.equals("SUPERVISOR");
+        String r = role.trim().toUpperCase();
+        return r.equals("EDITOR") || r.equals("ADMIN") || r.equals("SUPER_ADMIN");
     }
 
     private boolean canModifyArticle(Article article, String authUser, String authRole) {
+        if (isSupervisorRole(authRole)) return false;
         if (isElevatedEditorialRole(authRole)) return true;
         if (authUser == null || authUser.isBlank()) return false;
         return article.getAuthorUsername() != null && article.getAuthorUsername().equalsIgnoreCase(authUser);
@@ -92,7 +115,8 @@ public class ArticleController {
             @PathVariable String username,
             @RequestHeader(value = "X-Auth-User", required = false) String authUser,
             @RequestHeader(value = "X-Auth-Role", required = false) String authRole) {
-        if (authUser != null && !isElevatedEditorialRole(authRole) && !username.equalsIgnoreCase(authUser)) {
+        boolean canReadOthers = isElevatedEditorialRole(authRole) || isSupervisorRole(authRole);
+        if (authUser != null && !canReadOthers && !username.equalsIgnoreCase(authUser)) {
             return ResponseEntity.status(HttpStatus.FORBIDDEN)
                     .body(Map.of("message", "Accès refusé : vous ne pouvez consulter que vos propres articles."));
         }
@@ -107,6 +131,10 @@ public class ArticleController {
             @RequestHeader(value = "X-Auth-User", required = false) String authUser,
             @RequestHeader(value = "X-Auth-Role", required = false) String authRole,
             HttpServletRequest request) {
+        if (isSupervisorRole(authRole)) {
+            return ResponseEntity.status(HttpStatus.FORBIDDEN)
+                    .body(Map.of("message", "Mode Lecture Seule (Fondateur / Superviseur) : création d'article non autorisée."));
+        }
         sanitizeArticleFields(article);
         if (authUser != null && !authUser.isBlank() && !isElevatedEditorialRole(authRole)) {
             article.setAuthorUsername(authUser);
@@ -251,7 +279,12 @@ public class ArticleController {
             @RequestParam ArticleStatus action,
             @RequestParam String reviewerUsername,
             @RequestParam(required = false) String rejectionReason,
+            @RequestHeader(value = "X-Auth-Role", required = false) String authRole,
             HttpServletRequest request) {
+        if (isSupervisorRole(authRole)) {
+            return ResponseEntity.status(HttpStatus.FORBIDDEN)
+                    .body(Map.of("message", "Mode Lecture Seule (Fondateur / Superviseur) : validation ou modification de statut non autorisée."));
+        }
         
         Article article = articleRepository.findById(id).orElse(null);
         if (article == null) {
@@ -289,6 +322,64 @@ public class ArticleController {
         }
 
         return ResponseEntity.ok(saved);
+    }
+
+    // Archiver un article (visible dans le registre de supervision et d'audit)
+    @PutMapping("/articles/{id}/archive")
+    @CacheEvict(value = "articles", allEntries = true)
+    public ResponseEntity<?> archiveArticle(
+            @PathVariable Long id,
+            @RequestHeader(value = "X-Auth-User", required = false) String authUser,
+            @RequestHeader(value = "X-Auth-Role", required = false) String authRole,
+            HttpServletRequest request) {
+        if (isSupervisorRole(authRole)) {
+            return ResponseEntity.status(HttpStatus.FORBIDDEN)
+                    .body(Map.of("message", "Mode Lecture Seule (Fondateur / Superviseur) : archivage non autorisé."));
+        }
+        Article article = articleRepository.findById(id).orElse(null);
+        if (article == null) {
+            return ResponseEntity.status(HttpStatus.NOT_FOUND).body(Map.of("message", "Article non trouvé"));
+        }
+        if (authUser != null && !canModifyArticle(article, authUser, authRole)) {
+            return ResponseEntity.status(HttpStatus.FORBIDDEN)
+                    .body(Map.of("message", "Accès refusé : privilèges insuffisants pour archiver cet article."));
+        }
+        ArticleStatus prevStatus = article.getStatus();
+        article.setStatus(ArticleStatus.ARCHIVED);
+        Article saved = articleRepository.save(article);
+        String actor = (authUser != null && !authUser.isBlank()) ? authUser : saved.getAuthorUsername();
+        saveAuditLog(saved.getId(), saved.getTitle(), "ARCHIVE", actor, extractIp(request),
+                saved.getTitle(), saved.getTitle(), "Statut: " + prevStatus, "Statut: ARCHIVED", null);
+        return ResponseEntity.ok(saved);
+    }
+
+    // Suppression logique (Soft-Delete) conservée dans l'historique pour les Fondateurs et Administrateurs
+    @DeleteMapping("/articles/{id}")
+    @CacheEvict(value = "articles", allEntries = true)
+    public ResponseEntity<?> deleteArticle(
+            @PathVariable Long id,
+            @RequestHeader(value = "X-Auth-User", required = false) String authUser,
+            @RequestHeader(value = "X-Auth-Role", required = false) String authRole,
+            HttpServletRequest request) {
+        if (isSupervisorRole(authRole)) {
+            return ResponseEntity.status(HttpStatus.FORBIDDEN)
+                    .body(Map.of("message", "Mode Lecture Seule (Fondateur / Superviseur) : suppression non autorisée."));
+        }
+        Article article = articleRepository.findById(id).orElse(null);
+        if (article == null) {
+            return ResponseEntity.status(HttpStatus.NOT_FOUND).body(Map.of("message", "Article non trouvé"));
+        }
+        if (authUser != null && !canModifyArticle(article, authUser, authRole)) {
+            return ResponseEntity.status(HttpStatus.FORBIDDEN)
+                    .body(Map.of("message", "Accès refusé : privilèges insuffisants pour supprimer cet article."));
+        }
+        ArticleStatus prevStatus = article.getStatus();
+        article.setStatus(ArticleStatus.DELETED);
+        Article saved = articleRepository.save(article);
+        String actor = (authUser != null && !authUser.isBlank()) ? authUser : saved.getAuthorUsername();
+        saveAuditLog(saved.getId(), saved.getTitle(), "DELETE", actor, extractIp(request),
+                saved.getTitle(), saved.getTitle(), "Statut: " + prevStatus, "Statut: DELETED", null);
+        return ResponseEntity.ok(Map.of("message", "Article déplacé vers les archives supprimées (conservé dans l'audit).", "id", saved.getId(), "status", "DELETED"));
     }
 
     private void notifyArticlePublished(Article saved) {

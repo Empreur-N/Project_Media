@@ -134,6 +134,14 @@ export const reviewArticle = (id, action, reviewerUsername, token, rejectionReas
   return apiCall(url, 'POST', null, token);
 };
 
+export const archiveArticle = (id, token) => {
+  return apiCall(`/contents/articles/${id}/archive`, 'PUT', null, token);
+};
+
+export const deleteArticle = (id, token) => {
+  return apiCall(`/contents/articles/${id}`, 'DELETE', null, token);
+};
+
 // --- Medias ---
 export const uploadMedia = async (file, articleId = null, token = null) => {
   const formData = new FormData();

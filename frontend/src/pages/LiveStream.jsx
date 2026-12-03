@@ -144,7 +144,7 @@ const LiveStream = () => {
   const { isPlaying, togglePlay } = useAudioPlayer();
   const { user } = useAuth();
   const { showToast } = useToast();
-  const canScheduleLive = user && ['JOURNALIST', 'EDITOR', 'ADMIN', 'SUPER_ADMIN', 'SUPERVISOR'].includes(user.role);
+  const canScheduleLive = user && ['JOURNALIST', 'EDITOR', 'ADMIN', 'SUPER_ADMIN'].includes(user.role);
 
   const handleSelectVideo = (vid) => {
     setCurrentVideo(vid);

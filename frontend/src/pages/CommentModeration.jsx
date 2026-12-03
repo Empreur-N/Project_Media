@@ -5,6 +5,7 @@ import { MessageSquare, AlertTriangle, ShieldCheck, Trash2, CheckCircle, AlertCi
 
 const CommentModeration = () => {
   const { user, token } = useAuth();
+  const isReadOnly = user?.role === 'SUPERVISOR';
 
   const [comments, setComments] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -47,8 +48,12 @@ const CommentModeration = () => {
     <div className="container animate-fade-in" style={styles.container}>
       <div style={styles.header}>
         <div>
-          <h1 style={styles.title}>Modération des Commentaires</h1>
-          <p style={styles.subtitle}>Gérez les messages signalés par la communauté ou suspendus par la modération automatique</p>
+          <h1 style={styles.title}>{isReadOnly ? "Supervision des Commentaires Signalés (Lecture seule)" : "Modération des Commentaires"}</h1>
+          <p style={styles.subtitle}>
+            {isReadOnly
+              ? "Consultation en lecture seule des commentaires signalés par la communauté."
+              : "Gérez les messages signalés par la communauté ou suspendus par la modération automatique"}
+          </p>
         </div>
       </div>
 
@@ -99,23 +104,25 @@ const CommentModeration = () => {
                   )}
                 </div>
 
-                <div style={styles.actions}>
-                  <button 
-                    onClick={() => handleModerate(com.id, 'APPROVED')} 
-                    className="btn btn-secondary" 
-                    style={{ ...styles.actionBtn, color: 'var(--accent)', borderColor: 'rgba(16, 185, 129, 0.2)' }}
-                  >
-                    <ShieldCheck size={16} /> Approuver (Conserver)
-                  </button>
+                {!isReadOnly && (
+                  <div style={styles.actions}>
+                    <button 
+                      onClick={() => handleModerate(com.id, 'APPROVED')} 
+                      className="btn btn-secondary" 
+                      style={{ ...styles.actionBtn, color: 'var(--accent)', borderColor: 'rgba(16, 185, 129, 0.2)' }}
+                    >
+                      <ShieldCheck size={16} /> Approuver (Conserver)
+                    </button>
 
-                  <button 
-                    onClick={() => handleModerate(com.id, 'REJECTED')} 
-                    className="btn btn-secondary" 
-                    style={{ ...styles.actionBtn, color: 'var(--error)', borderColor: 'rgba(239, 68, 68, 0.2)' }}
-                  >
-                    <Trash2 size={16} /> Rejeter & Masquer
-                  </button>
-                </div>
+                    <button 
+                      onClick={() => handleModerate(com.id, 'REJECTED')} 
+                      className="btn btn-secondary" 
+                      style={{ ...styles.actionBtn, color: 'var(--error)', borderColor: 'rgba(239, 68, 68, 0.2)' }}
+                    >
+                      <Trash2 size={16} /> Rejeter & Masquer
+                    </button>
+                  </div>
+                )}
               </div>
             ))}
           </div>

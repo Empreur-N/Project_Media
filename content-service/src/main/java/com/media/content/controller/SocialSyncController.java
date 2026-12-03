@@ -26,7 +26,7 @@ public class SocialSyncController {
         String authRole = request.getHeader("X-Auth-Role");
         if (authRole != null) {
             String r = authRole.trim().toUpperCase();
-            if (r.equals("EDITOR") || r.equals("ADMIN") || r.equals("SUPER_ADMIN") || r.equals("SUPERVISOR")) {
+            if (r.equals("EDITOR") || r.equals("ADMIN") || r.equals("SUPER_ADMIN")) {
                 return true;
             }
         }
